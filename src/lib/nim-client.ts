@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 const NIM_BASE_URL = "https://integrate.api.nvidia.com/v1";
-const NIM_PAYLOAD_LIMIT = 30 * 1024 * 1024; // 30MB safety margin (NVIDIA limit is 33MB)
+// VERY conservative: 20MB limit (NVIDIA's actual limit is 33MB but we stay far below)
+const NIM_PAYLOAD_LIMIT = 20 * 1024 * 1024;
+// Max base64 size per frame — must match Python script's MAX_BASE64_SIZE
+const MAX_FRAME_BASE64 = 100 * 1024; // 100KB
 
 const FRAME_ANALYSIS_PROMPT = `You are an expert pavement engineer. Analyze this image and detect damage on the road surface. For each damage found, respond ONLY with a valid JSON with this exact structure (no additional text, no markdown, no \`\`\`json):
 
@@ -184,20 +187,19 @@ function estimatePayloadSize(frameB64: string): number {
 }
 
 /**
- * Resize a base64 image if it's too large for the API
- * Returns the (potentially resized) base64 string
+ * Check if a base64 frame is within safe size limits.
+ * Returns the base64 if safe, or empty string if it should be skipped.
  */
 function ensureFrameSizeLimit(frameB64: string): string {
-  const maxSize = parseInt(process.env.MAX_FRAME_BASE64_KB || "150") * 1024;
   const currentSize = Buffer.byteLength(frameB64, 'utf-8');
   
-  if (currentSize <= maxSize) {
+  if (currentSize <= MAX_FRAME_BASE64) {
     return frameB64;
   }
   
-  console.warn(`[NIM] Frame base64 too large: ${(currentSize / 1024).toFixed(1)}KB, max allowed: ${(maxSize / 1024).toFixed(0)}KB. Truncating is not possible - frame should have been compressed in Python.`);
-  
-  return frameB64;
+  console.error(`[NIM] Frame base64 TOO LARGE: ${(currentSize / 1024).toFixed(1)}KB exceeds ${(MAX_FRAME_BASE64 / 1024).toFixed(0)}KB limit. Frame will be SKIPPED.`);
+  // Return empty string to signal this frame should be skipped
+  return "";
 }
 
 export async function analyzeFrame(
@@ -223,8 +225,22 @@ export async function analyzeFrame(
     };
   }
 
-  // Ensure frame size is within limits
+  // Check frame size — skip if too large
   const safeB64 = ensureFrameSizeLimit(frameB64);
+  if (!safeB64) {
+    console.error(`[NIM] SKIPPING frame ${frameIdx} — base64 too large (${(Buffer.byteLength(frameB64, 'utf-8') / 1024).toFixed(1)}KB)`);
+    return {
+      frame_idx: frameIdx,
+      timestamp_sec: timestampSec,
+      damages_detected: [],
+      general_condition: "UNKNOWN",
+      requires_immediate_attention: false,
+      nim_model_used: "skipped",
+      processing_time_ms: 0,
+      error: true,
+      error_message: `Frame skipped: base64 size ${(Buffer.byteLength(frameB64, 'utf-8') / 1024).toFixed(1)}KB exceeds ${(MAX_FRAME_BASE64 / 1024).toFixed(0)}KB limit`,
+    };
+  }
   
   // Log payload size for debugging
   const payloadSize = estimatePayloadSize(safeB64);
