@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, rename } from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 
 const execFileAsync = promisify(execFile);
 
 const UPLOAD_DIR = "/tmp/pavement-sessions";
+
+// Route segment config — allow large uploads up to 500MB
+export const runtime = "nodejs";
+export const maxDuration = 300; // 5 minutes timeout for large uploads
 
 /**
  * Parse multipart form data manually from raw bytes.
@@ -90,9 +94,21 @@ export async function POST(request: NextRequest) {
     let videoFile: File | null = null;
     let videoFileName = "upload.mp4";
 
-    // Read the raw body first (before any other body consumption method)
-    const rawBody = await request.arrayBuffer();
+    // Read the raw body — use arrayBuffer for large files
+    console.log(`[SESSION] Receiving upload, content-type: ${contentType}`);
+    let rawBody: ArrayBuffer;
+    try {
+      rawBody = await request.arrayBuffer();
+    } catch (bodyErr) {
+      console.error("[SESSION] Failed to read request body:", bodyErr);
+      return NextResponse.json(
+        { error: "Failed to read upload data. The file may be too large for the server to accept." },
+        { status: 413 }
+      );
+    }
     const rawBytes = new Uint8Array(rawBody);
+
+    console.log(`[SESSION] Received ${rawBytes.length} bytes (${(rawBytes.length / 1024 / 1024).toFixed(1)}MB)`);
 
     if (rawBytes.length === 0) {
       return NextResponse.json({ error: "Empty request body" }, { status: 400 });

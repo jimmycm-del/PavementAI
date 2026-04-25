@@ -101,17 +101,51 @@ export async function uploadVideo(file: File): Promise<SessionCreateResponse> {
   const formData = new FormData();
   formData.append("video", file);
 
-  const res = await fetch("/api/sessions", {
-    method: "POST",
-    body: formData,
-  });
+  // Use a long timeout for large uploads (5 minutes)
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(err);
+  try {
+    console.log(`[UPLOAD] Starting upload: ${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)`);
+
+    const res = await fetch("/api/sessions", {
+      method: "POST",
+      body: formData,
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      let errText: string;
+      try {
+        errText = await res.text();
+      } catch {
+        errText = `Server returned status ${res.status}`;
+      }
+
+      // Try to parse as JSON for a cleaner error
+      try {
+        const errJson = JSON.parse(errText);
+        throw new Error(errJson.error || errText);
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message !== errText) throw parseErr;
+        throw new Error(errText.slice(0, 500));
+      }
+    }
+
+    const result = await res.json();
+    console.log(`[UPLOAD] Upload complete, session: ${result.session_id}`);
+    return result;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Upload timed out. The file may be too large. Please try a smaller video (under 200MB).");
+    }
+    if (err instanceof TypeError && err.message.includes("fetch")) {
+      throw new Error("Network error during upload. The file may be too large for the server to accept. Please try a smaller video.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  return res.json();
 }
 
 export async function listSessions(

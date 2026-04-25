@@ -96,15 +96,23 @@ export function Inspector({ onViewReport }: InspectorProps) {
       setUploading(false);
       setAnalyzing(true);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to upload video";
-      console.error("[INSPECTOR] Upload failed:", errMsg);
+      let errMsg = "Failed to upload video. Please try again.";
+      if (err instanceof Error) {
+        errMsg = err.message;
+      } else if (typeof err === "string") {
+        errMsg = err;
+      }
+
       // Try to extract a cleaner error message from JSON
       try {
         const parsed = JSON.parse(errMsg);
-        setError(parsed.error || errMsg);
+        errMsg = parsed.error || errMsg;
       } catch {
-        setError(errMsg);
+        // Not JSON, use the raw message
       }
+
+      console.error("[INSPECTOR] Upload failed:", errMsg);
+      setError(errMsg);
       setUploading(false);
     }
   };
@@ -395,7 +403,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                   {uploading ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-1 animate-spin" />
-                      Uploading...
+                      Uploading {(file.size / (1024 * 1024)).toFixed(0)}MB...
                     </>
                   ) : (
                     <>
