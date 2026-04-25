@@ -378,6 +378,63 @@ export async function analyzeFrame(
   };
 }
 
+/**
+ * Force-convert any metric units left by the LLM into Imperial units.
+ * The LLM sometimes ignores the "use Imperial only" instruction, so we
+ * post-process the markdown to guarantee consistent output.
+ */
+function enforceImperialUnits(markdown: string): string {
+  let result = markdown;
+
+  // Replace m² / sq m / square meters → sq ft  (1 m² ≈ 10.764 sq ft)
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*m²/g, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 10.764;
+    return `${val.toFixed(1)} sq ft`;
+  });
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*sq\s*m(?:eters?)?/gi, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 10.764;
+    return `${val.toFixed(1)} sq ft`;
+  });
+  result = result.replace(/square\s+meters?/gi, "sq ft");
+
+  // Replace USD/m² → USD/sq ft
+  result = result.replace(/USD\s*\/\s*m²/g, "USD/sq ft");
+  result = result.replace(/\$\/m²/g, "$/sq ft");
+  result = result.replace(/per\s+m²/gi, "per sq ft");
+  result = result.replace(/per\s+square\s+meter/gi, "per sq ft");
+
+  // Replace meters / m (standalone, not part of another word) → ft  (1 m ≈ 3.281 ft)
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*(?:linear\s+)?meters?/gi, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 3.28084;
+    return `${val.toFixed(1)} ft`;
+  });
+  // "m" as unit after a number but NOT "mm", "cm", "max", "min", "ms", "mb"
+  result = result.replace(/(\d[\d,]*\.?\d*)\s+m\b(?!(m|b|s|x))/g, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 3.28084;
+    return `${val.toFixed(1)} ft`;
+  });
+
+  // Replace km → miles (1 km ≈ 0.621 miles)
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*km/gi, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 0.621371;
+    return `${val.toFixed(2)} miles`;
+  });
+
+  // Replace cm → inches (1 cm ≈ 0.394 in)
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*cm\b/gi, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 0.393701;
+    return `${val.toFixed(1)} in`;
+  });
+
+  // Replace mm → inches (1 mm ≈ 0.0394 in)
+  result = result.replace(/(\d[\d,]*\.?\d*)\s*mm\b/gi, (_, num) => {
+    const val = parseFloat(num.replace(/,/g, "")) * 0.0393701;
+    return `${val.toFixed(2)} in`;
+  });
+
+  return result;
+}
+
 export async function generateReport(sessionSummary: Record<string, unknown>): Promise<string> {
   const apiKey = getApiKey();
   const llmModel = getLlmModel();
@@ -427,8 +484,9 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
       }
 
       const data = await res.json();
-      const content = data.choices?.[0]?.message?.content || "Error: No content in response";
-      console.log(`[NIM] Report generated successfully, length: ${content.length} chars`);
+      const rawContent = data.choices?.[0]?.message?.content || "Error: No content in response";
+      const content = enforceImperialUnits(rawContent);
+      console.log(`[NIM] Report generated successfully, length: ${content.length} chars (imperial units enforced)`);
       return content;
     } catch (e) {
       if (attempt === 2) {
