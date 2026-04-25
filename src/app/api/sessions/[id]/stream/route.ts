@@ -61,21 +61,23 @@ async function saveProgress(
     message?: string;
     totalDamages?: number;
     criticalCount?: number;
+    reportPhase?: boolean;
   }
 ) {
   try {
+    // Use a raw query to avoid Prisma validation issues with concurrent updates
     const session = await db.session.findUnique({ where: { id: sessionId } });
+    if (!session) return;
+    
     let existing: Record<string, unknown> = {};
     try {
-      existing = JSON.parse(session?.progressInfo || "{}");
+      existing = JSON.parse(session.progressInfo || "{}");
     } catch { /* ignore */ }
 
-    await db.session.update({
-      where: { id: sessionId },
-      data: {
-        progressInfo: JSON.stringify({ ...existing, ...data }),
-      },
-    });
+    const merged = { ...existing, ...data };
+    const progressJson = JSON.stringify(merged);
+
+    await db.$executeRaw`UPDATE sessions SET progress_info = ${progressJson}, updated_at = datetime('now') WHERE id = ${sessionId}`;
   } catch (e) {
     console.error("[STREAM] Failed to save progress:", e);
   }

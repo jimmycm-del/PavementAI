@@ -33,3 +33,24 @@ Stage Summary:
 - EntityTooLarge errors now trigger automatic re-compression with retry
 - All code compiles cleanly (lint passes)
 - Dev server is healthy and running
+
+---
+Task ID: 2
+Agent: Main
+Task: Fix Prisma saveProgress error and FormData upload error
+
+Work Log:
+- Found Prisma `saveProgress()` was failing with `PrismaClientValidationError` due to concurrent updates
+- Fixed by replacing `db.session.update()` with `db.$executeRaw` SQL query to avoid validation race conditions
+- Added `reportPhase` field to `saveProgress` data type (was missing)
+- Found FormData upload was failing with "no boundary found in multipart body" error through Caddy proxy
+- Root cause: Caddy proxy or browser sometimes strips multipart boundary from Content-Type header
+- Fixed by implementing custom multipart parser that reads raw body as ArrayBuffer first
+- Three-strategy approach: (1) manual multipart parse, (2) raw binary fallback, (3) magic byte detection
+- Tested end-to-end: upload → process → analyze → report — all working through Caddy proxy
+
+Stage Summary:
+- Prisma saveProgress fixed with raw SQL query — no more validation errors
+- FormData upload fixed with custom multipart parser — handles proxy boundary stripping
+- Complete pipeline tested and verified: upload ✓ → extraction ✓ → sharp re-encode ✓ → NIM API ✓ → report ✓
+- Session completed successfully in ~8 seconds with 1 frame analyzed
