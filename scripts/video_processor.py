@@ -7,7 +7,9 @@ import json
 import sys
 import os
 
-def extract_frames(video_path, fps=2, max_frames=60, max_width=1024, max_height=576):
+def extract_frames(video_path, fps=2, max_frames=40, max_width=640, max_height=360):
+    """Extract frames optimized for NIM API (max ~20MB payload per frame).
+    NVIDIA NIM limit is ~33MB total payload, so we keep frames small."""
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         return {"error": f"Cannot open video: {video_path}"}
@@ -15,6 +17,9 @@ def extract_frames(video_path, fps=2, max_frames=60, max_width=1024, max_height=
     original_fps = cap.get(cv2.CAP_PROP_FPS)
     total_frames_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     duration = total_frames_count / original_fps if original_fps > 0 else 0
+    
+    # Cap at max_frames to control API costs and payload size
+    max_frames = min(max_frames, 40)
     
     if duration > 0:
         estimated_frames = int(duration * fps)
@@ -37,19 +42,22 @@ def extract_frames(video_path, fps=2, max_frames=60, max_width=1024, max_height=
         
         timestamp = frame_idx / original_fps if original_fps > 0 else idx / fps
         
+        # Resize for NIM API - 640x360 max to keep payload under 33MB
         h, w = frame.shape[:2]
         if w > max_width or h > max_height:
             scale = min(max_width / w, max_height / h)
             new_w, new_h = int(w * scale), int(h * scale)
             frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
         
-        _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        # Quality 55 keeps each frame ~30-50KB base64 (vs ~200KB+ at quality 85)
+        _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 55])
         b64 = base64.b64encode(buf).decode('utf-8')
         
+        # Thumbnail for gallery display
         thumb_h, thumb_w = frame.shape[:2]
         thumb_scale = 320 / thumb_w
         thumb = cv2.resize(frame, (320, int(thumb_h * thumb_scale)), interpolation=cv2.INTER_AREA)
-        _, thumb_buf = cv2.imencode('.jpg', thumb, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        _, thumb_buf = cv2.imencode('.jpg', thumb, [cv2.IMWRITE_JPEG_QUALITY, 60])
         thumb_b64 = base64.b64encode(thumb_buf).decode('utf-8')
         
         frames.append({
