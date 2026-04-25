@@ -1,0 +1,62 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id            String   @id @default(cuid())
+  videoFilename String   @map("video_filename")
+  videoPath     String   @map("video_path")
+  status        String   @default("PENDING")
+  totalFrames   Int?     @map("total_frames")
+  durationSec   Float?   @map("duration_sec")
+  fpsOriginal   Float?   @map("fps_original")
+  resolution    String?
+  fileSizeMb    Float?   @map("file_size_mb")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  frames  FrameDetection[]
+  reports Report[]
+
+  @@map("sessions")
+}
+
+model FrameDetection {
+  id                        Int     @id @default(autoincrement())
+  sessionId                 String  @map("session_id")
+  frameIdx                  Int     @map("frame_idx")
+  timestampSec              Float   @map("timestamp_sec")
+  detectionsJson            String  @map("detections_json")
+  conditionGeneral          String  @map("condition_general")
+  requiresImmediateAttention Boolean @default(false) @map("requires_immediate_attention")
+  nimModelUsed              String  @map("nim_model_used")
+  processingTimeMs          Int     @map("processing_time_ms")
+  error                     Boolean @default(false)
+  frameThumbnailB64         String? @map("frame_thumbnail_b64")
+  createdAt                 DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("frame_detections")
+}
+
+model Report {
+  id                  String   @id @default(cuid())
+  sessionId           String   @map("session_id")
+  markdownText        String   @map("markdown_text")
+  totalFramesAnalyzed Int      @map("total_frames_analyzed")
+  framesWithDamage    Int      @map("frames_with_damage")
+  damagesByTypeJson   String   @map("damages_by_type_json")
+  damagesBySeverityJson String @map("damages_by_severity_json")
+  criticalFramesJson  String   @map("critical_frames_json")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("reports")
+}

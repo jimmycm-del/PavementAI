@@ -1,0 +1,184 @@
+"use client";
+
+import {
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from "recharts";
+
+const DAMAGE_COLORS: Record<string, string> = {
+  grieta_lineal: "#f59e0b",
+  grieta_cocodrilo: "#ef4444",
+  bache: "#8b5cf6",
+  desgaste: "#06b6d4",
+  hundimiento: "#ec4899",
+  sin_daño: "#10b981",
+};
+
+const SEVERITY_COLORS: Record<string, string> = {
+  LEVE: "#10b981",
+  MODERADO: "#f59e0b",
+  SEVERO: "#f97316",
+  "CRÍTICO": "#ef4444",
+};
+
+const DAMAGE_LABELS: Record<string, string> = {
+  grieta_lineal: "Grieta Lineal",
+  grieta_cocodrilo: "Grieta Cocodrilo",
+  bache: "Bache",
+  desgaste: "Desgaste",
+  hundimiento: "Hundimiento",
+  sin_daño: "Sin Daño",
+};
+
+interface DamageStatsProps {
+  damagesByType: Record<string, number>;
+  damagesBySeverity: Record<string, number>;
+  totalFrames?: number;
+  framesWithDamage?: number;
+}
+
+export function DamageStatsPie({
+  damagesByType,
+}: {
+  damagesByType: Record<string, number>;
+}) {
+  const data = Object.entries(damagesByType)
+    .filter(([key]) => key !== "sin_daño")
+    .map(([key, value]) => ({
+      name: DAMAGE_LABELS[key] || key,
+      value,
+      color: DAMAGE_COLORS[key] || "#6b7280",
+    }));
+
+  if (data.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
+        Sin datos de daños
+      </div>
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={220}>
+      <PieChart>
+        <Pie
+          data={data}
+          cx="50%"
+          cy="50%"
+          innerRadius={50}
+          outerRadius={80}
+          paddingAngle={3}
+          dataKey="value"
+          nameKey="name"
+        >
+          {data.map((entry, index) => (
+            <Cell key={`cell-${index}`} fill={entry.color} />
+          ))}
+        </Pie>
+        <Tooltip />
+        <Legend
+          iconType="circle"
+          iconSize={8}
+          wrapperStyle={{ fontSize: "11px" }}
+        />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function SeverityBarChart({
+  damagesBySeverity,
+}: {
+  damagesBySeverity: Record<string, number>;
+}) {
+  const order = ["LEVE", "MODERADO", "SEVERO", "CRÍTICO"];
+  const data = order
+    .filter((k) => damagesBySeverity[k] !== undefined)
+    .map((key) => ({
+      name: key,
+      count: damagesBySeverity[key] || 0,
+      fill: SEVERITY_COLORS[key] || "#6b7280",
+    }));
+
+  if (data.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">
+        Sin datos de severidad
+      </div>
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={data} layout="vertical">
+        <XAxis type="number" hide />
+        <YAxis
+          dataKey="name"
+          type="category"
+          width={70}
+          tick={{ fontSize: 11 }}
+        />
+        <Tooltip />
+        <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+          {data.map((entry, index) => (
+            <Cell key={`cell-${index}`} fill={entry.fill} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function DamageStats({
+  damagesByType,
+  damagesBySeverity,
+  totalFrames,
+  framesWithDamage,
+}: DamageStatsProps) {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <h4 className="text-sm font-semibold mb-2 text-foreground">
+          Distribución por Tipo
+        </h4>
+        <DamageStatsPie damagesByType={damagesByType} />
+      </div>
+      <div>
+        <h4 className="text-sm font-semibold mb-2 text-foreground">
+          Distribución por Severidad
+        </h4>
+        <SeverityBarChart damagesBySeverity={damagesBySeverity} />
+      </div>
+      {(totalFrames !== undefined || framesWithDamage !== undefined) && (
+        <div className="col-span-full grid grid-cols-2 gap-3">
+          {totalFrames !== undefined && (
+            <div className="bg-muted/50 rounded-lg p-3 text-center">
+              <p className="text-2xl font-bold text-foreground">{totalFrames}</p>
+              <p className="text-xs text-muted-foreground">
+                Frames Analizados
+              </p>
+            </div>
+          )}
+          {framesWithDamage !== undefined && (
+            <div className="bg-muted/50 rounded-lg p-3 text-center">
+              <p className="text-2xl font-bold text-orange-600">
+                {framesWithDamage}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Frames con Daño
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
