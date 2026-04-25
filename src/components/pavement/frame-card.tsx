@@ -19,6 +19,13 @@ interface FrameCardProps {
   requiresImmediateAttention?: boolean;
 }
 
+const CONDITION_LABELS: Record<string, string> = {
+  BUENA: "Good",
+  REGULAR: "Fair",
+  MALA: "Poor",
+  MUY_MALA: "Very Poor",
+};
+
 export function FrameCard({
   frameIdx,
   timestamp,
@@ -58,7 +65,7 @@ export function FrameCard({
         </div>
         {requiresImmediateAttention && (
           <div className="absolute top-1 right-1 bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold animate-pulse">
-            URGENTE
+            URGENT
           </div>
         )}
       </div>
@@ -68,13 +75,13 @@ export function FrameCard({
             Frame #{frameIdx}
           </span>
           <span className="text-[10px] text-muted-foreground">
-            {conditionGeneral}
+            {CONDITION_LABELS[conditionGeneral] || conditionGeneral}
           </span>
         </div>
         {error ? (
-          <p className="text-xs text-red-500">Error en análisis</p>
+          <p className="text-xs text-red-500">Analysis error</p>
         ) : detections.length === 0 ? (
-          <p className="text-xs text-emerald-600">Sin daños detectados</p>
+          <p className="text-xs text-emerald-600">No damage detected</p>
         ) : (
           <div className="flex flex-wrap gap-1">
             {detections.slice(0, 3).map((d, i) => (
@@ -85,7 +92,7 @@ export function FrameCard({
             ))}
             {detections.length > 3 && (
               <span className="text-[10px] text-muted-foreground">
-                +{detections.length - 3} más
+                +{detections.length - 3} more
               </span>
             )}
           </div>

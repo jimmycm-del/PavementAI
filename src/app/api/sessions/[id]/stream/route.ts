@@ -44,7 +44,7 @@ export async function GET(
           data: { status: "PROCESSING" },
         });
 
-        send({ type: "status", message: "Extrayendo frames del video...", progress: 0 });
+        send({ type: "status", message: "Extracting frames from video...", progress: 0 });
 
         // Extract frames using Python script
         const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
@@ -85,7 +85,7 @@ export async function GET(
 
         send({
           type: "status",
-          message: `Se extrajeron ${totalFrames} frames. Iniciando análisis con IA...`,
+          message: `Extracted ${totalFrames} frames. Starting AI analysis...`,
           progress: 5,
         });
 
@@ -153,7 +153,7 @@ export async function GET(
         }
 
         // Aggregate stats
-        send({ type: "status", message: "Generando reporte ejecutivo...", progress: 90 });
+        send({ type: "status", message: "Generating executive report...", progress: 90 });
 
         const damagesByType: Record<string, number> = {};
         const damagesBySeverity: Record<string, number> = {};

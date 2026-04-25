@@ -30,12 +30,19 @@ const SEVERITY_COLORS: Record<string, string> = {
 };
 
 const DAMAGE_LABELS: Record<string, string> = {
-  grieta_lineal: "Grieta Lineal",
-  grieta_cocodrilo: "Grieta Cocodrilo",
-  bache: "Bache",
-  desgaste: "Desgaste",
-  hundimiento: "Hundimiento",
-  sin_daño: "Sin Daño",
+  grieta_lineal: "Linear Crack",
+  grieta_cocodrilo: "Alligator Crack",
+  bache: "Pothole",
+  desgaste: "Wear",
+  hundimiento: "Subsidence",
+  sin_daño: "No Damage",
+};
+
+const SEVERITY_LABELS: Record<string, string> = {
+  LEVE: "Minor",
+  MODERADO: "Moderate",
+  SEVERO: "Severe",
+  "CRÍTICO": "Critical",
 };
 
 interface DamageStatsProps {
@@ -61,7 +68,7 @@ export function DamageStatsPie({
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
-        Sin datos de daños
+        No damage data
       </div>
     );
   }
@@ -103,7 +110,7 @@ export function SeverityBarChart({
   const data = order
     .filter((k) => damagesBySeverity[k] !== undefined)
     .map((key) => ({
-      name: key,
+      name: SEVERITY_LABELS[key] || key,
       count: damagesBySeverity[key] || 0,
       fill: SEVERITY_COLORS[key] || "#6b7280",
     }));
@@ -111,7 +118,7 @@ export function SeverityBarChart({
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">
-        Sin datos de severidad
+        No severity data
       </div>
     );
   }
@@ -147,13 +154,13 @@ export function DamageStats({
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div>
         <h4 className="text-sm font-semibold mb-2 text-foreground">
-          Distribución por Tipo
+          Distribution by Type
         </h4>
         <DamageStatsPie damagesByType={damagesByType} />
       </div>
       <div>
         <h4 className="text-sm font-semibold mb-2 text-foreground">
-          Distribución por Severidad
+          Distribution by Severity
         </h4>
         <SeverityBarChart damagesBySeverity={damagesBySeverity} />
       </div>
@@ -163,7 +170,7 @@ export function DamageStats({
             <div className="bg-muted/50 rounded-lg p-3 text-center">
               <p className="text-2xl font-bold text-foreground">{totalFrames}</p>
               <p className="text-xs text-muted-foreground">
-                Frames Analizados
+                Frames Analyzed
               </p>
             </div>
           )}
@@ -173,7 +180,7 @@ export function DamageStats({
                 {framesWithDamage}
               </p>
               <p className="text-xs text-muted-foreground">
-                Frames con Daño
+                Frames with Damage
               </p>
             </div>
           )}

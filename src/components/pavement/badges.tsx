@@ -16,6 +16,13 @@ const SEVERITY_DOT: Record<string, string> = {
   "CRÍTICO": "bg-red-500",
 };
 
+const SEVERITY_LABELS: Record<string, string> = {
+  LEVE: "Minor",
+  MODERADO: "Moderate",
+  SEVERO: "Severe",
+  "CRÍTICO": "Critical",
+};
+
 interface SeverityBadgeProps {
   severity: string;
   className?: string;
@@ -24,22 +31,23 @@ interface SeverityBadgeProps {
 export function SeverityBadge({ severity, className = "" }: SeverityBadgeProps) {
   const style = SEVERITY_STYLES[severity] || "bg-gray-100 text-gray-800 border-gray-300";
   const dot = SEVERITY_DOT[severity] || "bg-gray-500";
+  const label = SEVERITY_LABELS[severity] || severity;
 
   return (
     <Badge variant="outline" className={`${style} font-semibold text-xs ${className}`}>
       <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${dot}`} />
-      {severity}
+      {label}
     </Badge>
   );
 }
 
 const DAMAGE_TYPE_LABELS: Record<string, string> = {
-  grieta_lineal: "Grieta Lineal",
-  grieta_cocodrilo: "Grieta Cocodrilo",
-  bache: "Bache",
-  desgaste: "Desgaste",
-  hundimiento: "Hundimiento",
-  sin_daño: "Sin Daño",
+  grieta_lineal: "Linear Crack",
+  grieta_cocodrilo: "Alligator Crack",
+  bache: "Pothole",
+  desgaste: "Wear",
+  hundimiento: "Subsidence",
+  sin_daño: "No Damage",
 };
 
 const DAMAGE_TYPE_ICONS: Record<string, string> = {
@@ -74,6 +82,13 @@ const STATUS_STYLES: Record<string, string> = {
   FAILED: "bg-red-100 text-red-700 border-red-300",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: "Pending",
+  PROCESSING: "Processing",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+};
+
 interface StatusBadgeProps {
   status: string;
   className?: string;
@@ -81,9 +96,10 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
   const style = STATUS_STYLES[status] || "bg-gray-100 text-gray-700 border-gray-300";
+  const label = STATUS_LABELS[status] || status;
   return (
     <Badge variant="outline" className={`${style} font-medium text-xs ${className}`}>
-      {status}
+      {label}
     </Badge>
   );
 }
@@ -95,6 +111,13 @@ const CONDITION_STYLES: Record<string, string> = {
   MUY_MALA: "bg-red-100 text-red-800",
 };
 
+const CONDITION_LABELS: Record<string, string> = {
+  BUENA: "Good",
+  REGULAR: "Fair",
+  MALA: "Poor",
+  MUY_MALA: "Very Poor",
+};
+
 interface ConditionBadgeProps {
   condition: string;
   className?: string;
@@ -102,9 +125,10 @@ interface ConditionBadgeProps {
 
 export function ConditionBadge({ condition, className = "" }: ConditionBadgeProps) {
   const style = CONDITION_STYLES[condition] || "bg-gray-100 text-gray-800";
+  const label = CONDITION_LABELS[condition] || condition;
   return (
     <Badge className={`${style} text-xs font-medium ${className}`}>
-      {condition}
+      {label}
     </Badge>
   );
 }

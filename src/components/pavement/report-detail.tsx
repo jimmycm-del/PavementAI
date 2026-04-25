@@ -10,12 +10,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { SeverityBadge, DamageTypeBadge } from "@/components/pavement/badges";
 import {
-  DamageStats,
+  ArrowLeft,
+  Download,
+  Share2,
+  FileText,
+  Film,
+  CheckCircle,
+  AlertTriangle,
+  Loader2,
+} from "lucide-react";
+import { SeverityBadge } from "@/components/pavement/badges";
+import {
   DamageStatsPie,
   SeverityBarChart,
 } from "@/components/pavement/damage-stats";
@@ -23,17 +29,6 @@ import {
   FrameCard,
 } from "@/components/pavement/frame-card";
 import ReactMarkdown from "react-markdown";
-import {
-  ArrowLeft,
-  Download,
-  Share2,
-  FileText,
-  Clock,
-  Film,
-  CheckCircle,
-  AlertTriangle,
-  Loader2,
-} from "lucide-react";
 
 interface ReportDetailProps {
   sessionId: string;
@@ -53,7 +48,6 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
 
   const {
     data: framesData,
-    isLoading: framesLoading,
   } = useQuery<{ frames: FrameDetection[] }>({
     queryKey: ["frames", sessionId],
     queryFn: () => getFrames(sessionId),
@@ -78,7 +72,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
     return (
       <div className="flex flex-col items-center justify-center py-20">
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground mb-4" />
-        <p className="text-sm text-muted-foreground">Cargando reporte...</p>
+        <p className="text-sm text-muted-foreground">Loading report...</p>
       </div>
     );
   }
@@ -88,11 +82,11 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
       <div className="flex flex-col items-center justify-center py-20">
         <AlertTriangle className="w-8 h-8 text-red-500 mb-4" />
         <p className="text-sm text-muted-foreground">
-          No se pudo cargar el reporte
+          Failed to load report
         </p>
         <Button variant="outline" size="sm" className="mt-4" onClick={onBack}>
           <ArrowLeft className="w-4 h-4 mr-1" />
-          Volver
+          Go Back
         </Button>
       </div>
     );
@@ -105,26 +99,26 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft className="w-4 h-4 mr-1" />
-            Volver
+            Back
           </Button>
           <div>
             <h1 className="text-xl font-bold text-foreground">
-              Reporte de Inspección
+              Inspection Report
             </h1>
             <p className="text-xs text-muted-foreground">
-              Sesión: {sessionId.slice(0, 8)}... ·{" "}
-              {new Date(report.created_at).toLocaleString("es-MX")}
+              Session: {sessionId.slice(0, 8)}... ·{" "}
+              {new Date(report.created_at).toLocaleString("en-US")}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleShare}>
             <Share2 className="w-4 h-4 mr-1" />
-            Compartir
+            Share
           </Button>
           <Button variant="outline" size="sm" onClick={handleExportPDF}>
             <Download className="w-4 h-4 mr-1" />
-            Exportar PDF
+            Export PDF
           </Button>
         </div>
       </div>
@@ -135,7 +129,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
           <CardContent className="p-3 text-center">
             <Film className="w-5 h-5 mx-auto mb-1 text-blue-500" />
             <p className="text-lg font-bold">{report.total_frames_analyzed}</p>
-            <p className="text-[10px] text-muted-foreground">Frames Analizados</p>
+            <p className="text-[10px] text-muted-foreground">Frames Analyzed</p>
           </CardContent>
         </Card>
         <Card>
@@ -144,7 +138,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
             <p className="text-lg font-bold text-orange-600">
               {report.frames_with_damage}
             </p>
-            <p className="text-[10px] text-muted-foreground">Frames con Daño</p>
+            <p className="text-[10px] text-muted-foreground">Frames with Damage</p>
           </CardContent>
         </Card>
         <Card>
@@ -153,7 +147,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
             <p className="text-lg font-bold">
               {report.total_frames_analyzed - report.frames_with_damage}
             </p>
-            <p className="text-[10px] text-muted-foreground">Frames Sin Daño</p>
+            <p className="text-[10px] text-muted-foreground">Frames Clean</p>
           </CardContent>
         </Card>
         <Card>
@@ -162,7 +156,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
             <p className="text-lg font-bold">
               {Object.values(report.damages_by_type).reduce((a, b) => a + b, 0)}
             </p>
-            <p className="text-[10px] text-muted-foreground">Total Detecciones</p>
+            <p className="text-[10px] text-muted-foreground">Total Detections</p>
           </CardContent>
         </Card>
       </div>
@@ -173,7 +167,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
         <div className="lg:col-span-1 space-y-4">
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Por Tipo de Daño</CardTitle>
+              <CardTitle className="text-sm">By Damage Type</CardTitle>
             </CardHeader>
             <CardContent>
               <DamageStatsPie damagesByType={report.damages_by_type} />
@@ -181,7 +175,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Por Severidad</CardTitle>
+              <CardTitle className="text-sm">By Severity</CardTitle>
             </CardHeader>
             <CardContent>
               <SeverityBarChart
@@ -196,7 +190,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <FileText className="w-4 h-4" />
-              Reporte Ejecutivo
+              Executive Report
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -212,10 +206,10 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
         <Card className="print:hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">
-              Galería de Frames ({frames.length})
+              Frame Gallery ({frames.length})
             </CardTitle>
             <CardDescription>
-              Frames con anotaciones de severidad por color
+              Frames with severity annotations by color
             </CardDescription>
           </CardHeader>
           <CardContent>

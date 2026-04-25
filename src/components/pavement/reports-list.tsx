@@ -6,13 +6,10 @@ import {
   listSessions,
   deleteSession,
   SessionsListResponse,
-  SessionInfo,
 } from "@/lib/pavement-api";
 import {
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +37,6 @@ import {
   RefreshCw,
   AlertTriangle,
   Clock,
-  HardDrive,
 } from "lucide-react";
 
 interface ReportsListProps {
@@ -73,7 +69,7 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
   });
 
   const handleDelete = async (id: string) => {
-    if (!confirm("¿Eliminar esta sesión y todos sus datos?")) return;
+    if (!confirm("Delete this session and all its data?")) return;
     setDeleting(id);
     try {
       await deleteSession(id);
@@ -89,15 +85,15 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">
-            Reportes de Inspección
+            Inspection Reports
           </h1>
           <p className="text-sm text-muted-foreground">
-            Historial de sesiones y reportes generados
+            Session history and generated reports
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => refetch()}>
           <RefreshCw className="w-4 h-4 mr-1" />
-          Actualizar
+          Refresh
         </Button>
       </div>
 
@@ -106,7 +102,7 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Buscar por nombre o ID..."
+            placeholder="Search by name or ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -114,14 +110,14 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
         </div>
         <Select value={severityFilter} onValueChange={setSeverityFilter}>
           <SelectTrigger className="w-full sm:w-44">
-            <SelectValue placeholder="Severidad" />
+            <SelectValue placeholder="Severity" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Todas las severidades</SelectItem>
-            <SelectItem value="CRITICO">Crítico</SelectItem>
-            <SelectItem value="SEVERO">Severo</SelectItem>
-            <SelectItem value="MODERADO">Moderado</SelectItem>
-            <SelectItem value="LEVE">Leve</SelectItem>
+            <SelectItem value="all">All severities</SelectItem>
+            <SelectItem value="CRITICO">Critical</SelectItem>
+            <SelectItem value="SEVERO">Severe</SelectItem>
+            <SelectItem value="MODERADO">Moderate</SelectItem>
+            <SelectItem value="LEVE">Minor</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -138,19 +134,19 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
               <Film className="w-10 h-10 mb-2 opacity-30" />
-              <p className="text-sm">No hay sesiones de inspección</p>
+              <p className="text-sm">No inspection sessions found</p>
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Video</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="hidden md:table-cell">Duración</TableHead>
-                  <TableHead className="hidden md:table-cell">Resolución</TableHead>
-                  <TableHead>Daños</TableHead>
-                  <TableHead className="hidden sm:table-cell">Fecha</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="hidden md:table-cell">Duration</TableHead>
+                  <TableHead className="hidden md:table-cell">Resolution</TableHead>
+                  <TableHead>Damages</TableHead>
+                  <TableHead className="hidden sm:table-cell">Date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -190,7 +186,7 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
                       )}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
-                      {new Date(session.created_at).toLocaleDateString("es-MX", {
+                      {new Date(session.created_at).toLocaleDateString("en-US", {
                         day: "2-digit",
                         month: "short",
                         year: "numeric",

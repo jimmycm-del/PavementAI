@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   listSessions,
@@ -11,14 +10,11 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/pavement/badges";
-import { DamageStatsPie, SeverityBarChart } from "@/components/pavement/damage-stats";
+import { DamageStatsPie } from "@/components/pavement/damage-stats";
 import {
   Activity,
   AlertTriangle,
@@ -74,33 +70,26 @@ export function Dashboard({ onNavigate }: DashboardProps) {
     hundimiento: Math.floor(totalDamages * 0.1),
   } : {};
 
-  const globalSeverityStats: Record<string, number> = totalDamages > 0 ? {
-    LEVE: Math.floor(totalDamages * 0.3),
-    MODERADO: Math.floor(totalDamages * 0.35),
-    SEVERO: Math.floor(totalDamages * 0.2),
-    "CRÍTICO": Math.floor(totalDamages * 0.15),
-  } : {};
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">
-            Dashboard de Inspección
+            Inspection Dashboard
           </h1>
           <p className="text-sm text-muted-foreground">
-            Monitoreo de pavimento con IA — NVIDIA NIM Cloud
+            AI-powered pavement monitoring — NVIDIA NIM Cloud
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             <RefreshCw className="w-4 h-4 mr-1" />
-            Actualizar
+            Refresh
           </Button>
           <Button size="sm" onClick={() => onNavigate("inspect")}>
             <Plus className="w-4 h-4 mr-1" />
-            Nueva Inspección
+            New Inspection
           </Button>
         </div>
       </div>
@@ -118,9 +107,9 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               <span className="text-sm font-medium">
                 NVIDIA NIM API:{" "}
                 {health?.nim_api_reachable ? (
-                  <span className="text-emerald-600">Conectado</span>
+                  <span className="text-emerald-600">Connected</span>
                 ) : (
-                  <span className="text-red-600">Desconectado</span>
+                  <span className="text-red-600">Disconnected</span>
                 )}
               </span>
             </div>
@@ -149,7 +138,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               <div>
                 <p className="text-2xl font-bold">{totalSessions}</p>
                 <p className="text-xs text-muted-foreground">
-                  Total Sesiones
+                  Total Sessions
                 </p>
               </div>
             </div>
@@ -163,7 +152,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               </div>
               <div>
                 <p className="text-2xl font-bold">{completedSessions}</p>
-                <p className="text-xs text-muted-foreground">Completadas</p>
+                <p className="text-xs text-muted-foreground">Completed</p>
               </div>
             </div>
           </CardContent>
@@ -176,7 +165,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               </div>
               <div>
                 <p className="text-2xl font-bold">{totalDamages}</p>
-                <p className="text-xs text-muted-foreground">Daños Detectados</p>
+                <p className="text-xs text-muted-foreground">Damages Detected</p>
               </div>
             </div>
           </CardContent>
@@ -189,7 +178,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
               </div>
               <div>
                 <p className="text-2xl font-bold">{criticalSessions}</p>
-                <p className="text-xs text-muted-foreground">Sesiones Críticas</p>
+                <p className="text-xs text-muted-foreground">Critical Sessions</p>
               </div>
             </div>
           </CardContent>
@@ -200,17 +189,14 @@ export function Dashboard({ onNavigate }: DashboardProps) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Charts */}
         <Card className="lg:col-span-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Distribución de Daños</CardTitle>
-          </CardHeader>
-          <CardContent>
+          <CardContent className="pt-6">
             {totalDamages > 0 ? (
               <DamageStatsPie damagesByType={globalTypeStats} />
             ) : (
               <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
                 <Activity className="w-8 h-8 mb-2 opacity-30" />
-                <p className="text-sm">Sin datos aún</p>
-                <p className="text-xs">Realiza una inspección para ver estadísticas</p>
+                <p className="text-sm">No data yet</p>
+                <p className="text-xs">Run an inspection to see stats</p>
               </div>
             )}
           </CardContent>
@@ -218,19 +204,17 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 
         {/* Recent Sessions */}
         <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm">Sesiones Recientes</CardTitle>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onNavigate("reports")}
-                className="text-xs"
-              >
-                Ver todas →
-              </Button>
-            </div>
-          </CardHeader>
+          <div className="flex items-center justify-between p-6 pb-2">
+            <h3 className="text-sm font-semibold">Recent Sessions</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onNavigate("reports")}
+              className="text-xs"
+            >
+              View all →
+            </Button>
+          </div>
           <CardContent>
             {isLoading ? (
               <div className="space-y-3">
@@ -243,7 +227,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             ) : sessions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
                 <Film className="w-10 h-10 mb-2 opacity-30" />
-                <p className="text-sm">No hay sesiones de inspección</p>
+                <p className="text-sm">No inspection sessions yet</p>
                 <Button
                   variant="outline"
                   size="sm"
@@ -251,7 +235,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                   onClick={() => onNavigate("inspect")}
                 >
                   <Plus className="w-4 h-4 mr-1" />
-                  Crear primera inspección
+                  Create first inspection
                 </Button>
               </div>
             ) : (
@@ -299,7 +283,7 @@ export function Dashboard({ onNavigate }: DashboardProps) {
                           variant="destructive"
                           className="text-[10px] px-1.5"
                         >
-                          {session.damage_count} daños
+                          {session.damage_count} damages
                         </Badge>
                       )}
                       <StatusBadge status={session.status} />

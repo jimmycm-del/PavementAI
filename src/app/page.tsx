@@ -50,7 +50,7 @@ export default function PavementInspectorPage() {
                     PavementAI
                   </h1>
                   <p className="text-[10px] text-muted-foreground leading-none mt-0.5">
-                    NVIDIA NIM Cloud
+                    AI-Powered Inspection
                   </p>
                 </div>
               </div>
@@ -74,7 +74,7 @@ export default function PavementInspectorPage() {
                 className="text-xs"
               >
                 <Search className="w-3.5 h-3.5 mr-1.5" />
-                Inspeccionar
+                Inspect
               </Button>
               <Button
                 variant={activeTab === "reports" ? "secondary" : "ghost"}
@@ -83,7 +83,7 @@ export default function PavementInspectorPage() {
                 className="text-xs"
               >
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
-                Reportes
+                Reports
               </Button>
             </nav>
           </div>
@@ -113,11 +113,10 @@ export default function PavementInspectorPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <p>
-              PavementAI — Sistema de Inspección de Pavimento con IA
+              PavementAI — AI-Powered Pavement Inspection System
             </p>
             <p>
-              Powered by NVIDIA NIM · Llama-3.2-11b-Vision (VLM) · Llama-3.3-70b
-              (LLM)
+              Powered by NVIDIA NIM · Llama-3.2-11b-Vision (VLM) · Llama-3.3-70b (LLM)
             </p>
           </div>
         </div>

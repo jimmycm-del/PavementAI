@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { SeverityBadge, DamageTypeBadge } from "@/components/pavement/badges";
-import { FrameCard } from "@/components/pavement/frame-card";
 import {
   Upload,
   Play,
@@ -56,12 +55,12 @@ export function Inspector({ onViewReport }: InspectorProps) {
       const ext = `.${selectedFile.name.split(".").pop()?.toLowerCase()}`;
 
       if (!validTypes.includes(selectedFile.type) && !validExts.includes(ext)) {
-        setError("Formato no soportado. Use .mp4, .mov o .avi");
+        setError("Unsupported format. Use .mp4, .mov or .avi");
         return;
       }
 
       if (selectedFile.size > 500 * 1024 * 1024) {
-        setError("El archivo es muy grande. Máximo 500MB");
+        setError("File too large. Max 500MB");
         return;
       }
 
@@ -95,7 +94,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
       setUploading(false);
       setAnalyzing(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al subir video");
+      setError(err instanceof Error ? err.message : "Failed to upload video");
       setUploading(false);
     }
   };
@@ -117,16 +116,16 @@ export function Inspector({ onViewReport }: InspectorProps) {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground">
-              Análisis en Progreso
+              Analysis in Progress
             </h1>
             <p className="text-sm text-muted-foreground">
-              Sesión: {sessionId.slice(0, 8)}...
+              Session: {sessionId.slice(0, 8)}...
             </p>
           </div>
           {sse.completed && (
             <Button onClick={() => onViewReport(sessionId)}>
               <Eye className="w-4 h-4 mr-1" />
-              Ver Reporte Completo
+              View Full Report
             </Button>
           )}
         </div>
@@ -144,8 +143,8 @@ export function Inspector({ onViewReport }: InspectorProps) {
                   )}
                   <span className="text-sm font-medium">
                     {sse.completed
-                      ? "Análisis Completado"
-                      : sse.statusMessage || "Procesando..."}
+                      ? "Analysis Complete"
+                      : sse.statusMessage || "Processing..."}
                   </span>
                 </div>
                 <span className="text-sm text-muted-foreground">
@@ -159,7 +158,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                     {sse.framesProcessed}/{sse.totalFrames}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Frames Procesados
+                    Frames Processed
                   </p>
                 </div>
                 <div>
@@ -167,14 +166,14 @@ export function Inspector({ onViewReport }: InspectorProps) {
                     {sse.totalDamages}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Daños Detectados
+                    Damages Detected
                   </p>
                 </div>
                 <div>
                   <p className="text-lg font-bold text-red-600">
                     {sse.criticalCount}
                   </p>
-                  <p className="text-xs text-muted-foreground">Daños Críticos</p>
+                  <p className="text-xs text-muted-foreground">Critical Damages</p>
                 </div>
               </div>
             </div>
@@ -186,10 +185,10 @@ export function Inspector({ onViewReport }: InspectorProps) {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">
-                Detecciones en Tiempo Real
+                Real-Time Detections
               </CardTitle>
               <CardDescription>
-                Últimos frames analizados con IA
+                Latest frames analyzed with AI
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -206,7 +205,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                     </div>
                     {event.type === "frame_error" ? (
                       <div className="p-2 bg-red-50 rounded text-red-600 text-[10px]">
-                        Error en análisis
+                        Analysis error
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-1">
@@ -219,7 +218,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                           ))
                         ) : (
                           <span className="text-emerald-600 text-[10px]">
-                            Sin daños
+                            No damage
                           </span>
                         )}
                       </div>
@@ -247,7 +246,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
           <div className="flex justify-center">
             <Button variant="outline" onClick={reset}>
               <X className="w-4 h-4 mr-1" />
-              Nueva Inspección
+              New Inspection
             </Button>
           </div>
         )}
@@ -260,10 +259,10 @@ export function Inspector({ onViewReport }: InspectorProps) {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">
-          Nueva Inspección de Pavimento
+          New Pavement Inspection
         </h1>
         <p className="text-sm text-muted-foreground">
-          Sube un video para análisis con IA — NVIDIA NIM VLM
+          Upload a video for AI analysis — NVIDIA NIM VLM
         </p>
       </div>
 
@@ -286,10 +285,10 @@ export function Inspector({ onViewReport }: InspectorProps) {
           <CardContent className="p-12 flex flex-col items-center justify-center text-center">
             <Upload className="w-12 h-12 text-muted-foreground/50 mb-4" />
             <p className="text-lg font-medium text-foreground mb-1">
-              Arrastra tu video aquí
+              Drag your video here
             </p>
             <p className="text-sm text-muted-foreground mb-4">
-              o haz click para seleccionar archivo
+              or click to select a file
             </p>
             <div className="flex items-center gap-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
@@ -298,11 +297,11 @@ export function Inspector({ onViewReport }: InspectorProps) {
               </span>
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3" />
-                Máx 10 min
+                Max 10 min
               </span>
               <span className="flex items-center gap-1">
                 <Zap className="w-3 h-3" />
-                Máx 500MB
+                Max 500MB
               </span>
             </div>
             <input
@@ -356,12 +355,12 @@ export function Inspector({ onViewReport }: InspectorProps) {
                   {uploading ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-1 animate-spin" />
-                      Subiendo...
+                      Uploading...
                     </>
                   ) : (
                     <>
                       <Play className="w-4 h-4 mr-1" />
-                      Iniciar Análisis con IA
+                      Start AI Analysis
                     </>
                   )}
                 </Button>
@@ -376,18 +375,18 @@ export function Inspector({ onViewReport }: InspectorProps) {
                 <Video className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
                 <div className="text-xs text-muted-foreground space-y-1">
                   <p>
-                    <strong>Proceso:</strong> El video será procesado por el
-                    modelo VLM (Llama-3.2-11b-Vision) de NVIDIA NIM para detectar daños
-                    en el pavimento frame por frame.
+                    <strong>Process:</strong> The video will be processed by the
+                    NVIDIA NIM VLM model (Llama-3.2-11b-Vision) to detect pavement
+                    damages frame by frame.
                   </p>
                   <p>
-                    <strong>Tiempo estimado:</strong> ~1-3 minutos para un video
-                    de 30 segundos (depende de la carga de la API).
+                    <strong>Estimated time:</strong> ~1-3 minutes for a 30-second
+                    video (depends on API load).
                   </p>
                   <p>
-                    <strong>Resultado:</strong> Al finalizar, se generará un
-                    reporte ejecutivo con Llama-3.3-70b con recomendaciones
-                    técnicas y estimados de costo.
+                    <strong>Result:</strong> Upon completion, an executive report
+                    will be generated with Llama-3.3-70b including technical
+                    recommendations and cost estimates.
                   </p>
                 </div>
               </div>

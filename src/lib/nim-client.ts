@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 const NIM_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const NIM_PAYLOAD_LIMIT = 30 * 1024 * 1024; // 30MB safety margin (NVIDIA limit is 33MB)
 
-const FRAME_ANALYSIS_PROMPT = `Eres un experto en ingeniería de pavimento. Analiza esta imagen y detecta daños en la superficie vial. Para cada daño encontrado, responde ÚNICAMENTE con un JSON válido con esta estructura exacta (sin texto adicional, sin markdown, sin \`\`\`json):
+const FRAME_ANALYSIS_PROMPT = `You are an expert pavement engineer. Analyze this image and detect damage on the road surface. For each damage found, respond ONLY with a valid JSON with this exact structure (no additional text, no markdown, no \`\`\`json):
 
 {
   "daños_detectados": [
@@ -12,25 +12,25 @@ const FRAME_ANALYSIS_PROMPT = `Eres un experto en ingeniería de pavimento. Anal
       "severidad": "LEVE|MODERADO|SEVERO|CRÍTICO",
       "confianza": 0.85,
       "area_afectada_pct": 15,
-      "descripcion": "descripción breve en español"
+      "descripcion": "brief description in English"
     }
   ],
   "condicion_general": "BUENA|REGULAR|MALA|MUY_MALA",
   "requiere_atencion_inmediata": false
 }
 
-Si no hay daños visibles, retorna daños_detectados: [] y condicion_general: "BUENA".`;
+If no visible damage, return daños_detectados: [] and condicion_general: "BUENA".`;
 
-const REPORT_SYSTEM_PROMPT = `Eres un ingeniero civil experto en pavimentos. Recibirás el resumen de una inspección de video y debes generar un reporte técnico ejecutivo en español con estas secciones exactas:
+const REPORT_SYSTEM_PROMPT = `You are a civil engineer expert in pavement. You will receive a summary of a video inspection and must generate a technical executive report in English with these exact sections:
 
-## RESUMEN EJECUTIVO
-## HALLAZGOS PRINCIPALES
-## DISTRIBUCIÓN DE DAÑOS (tabla markdown)
-## RECOMENDACIONES PRIORITARIAS
-## ESTIMADO DE COSTOS DE REPARACIÓN
-## CONCLUSIÓN
+## EXECUTIVE SUMMARY
+## KEY FINDINGS
+## DAMAGE DISTRIBUTION (markdown table)
+## PRIORITY RECOMMENDATIONS
+## REPAIR COST ESTIMATES
+## CONCLUSION
 
-Usa lenguaje técnico pero accesible. Incluye cantidades específicas (metros lineales estimados, % de área afectada). Para costos usa rangos en USD/m² típicos de la industria.`;
+Use technical but accessible language. Include specific quantities (estimated linear meters, % of affected area). For costs use ranges in USD/m² typical of the industry.`;
 
 function getApiKey(): string {
   return process.env.NVIDIA_API_KEY || "";
@@ -323,7 +323,7 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
       { role: "system", content: REPORT_SYSTEM_PROMPT },
       {
         role: "user",
-        content: `Aquí está el resumen de la inspección de pavimento:\n\n${summaryText}`,
+        content: `Here is the pavement inspection summary:\n\n${summaryText}`,
       },
     ],
     max_tokens: 2000,
