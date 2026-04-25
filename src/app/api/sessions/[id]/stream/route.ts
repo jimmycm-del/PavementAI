@@ -8,6 +8,50 @@ import { v4 as uuidv4 } from "uuid";
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Normalize old Spanish detection keys to English for backward compatibility
+ */
+function normalizeDetection(d: Record<string, unknown>): Record<string, unknown> {
+  const typeMap: Record<string, string> = {
+    grieta_lineal: "linear_crack",
+    grieta_cocodrilo: "alligator_crack",
+    bache: "pothole",
+    desgaste: "wear",
+    hundimiento: "subsidence",
+    sin_daño: "no_damage",
+    sin_dano: "no_damage",
+  };
+  const severityMap: Record<string, string> = {
+    LEVE: "MINOR",
+    MODERADO: "MODERATE",
+    SEVERO: "SEVERE",
+    "CRÍTICO": "CRITICAL",
+    CRITICO: "CRITICAL",
+  };
+
+  return {
+    type: typeMap[(d.tipo as string)] || d.type || d.tipo || "no_damage",
+    severity: severityMap[(d.severidad as string)] || d.severity || d.severidad || "MINOR",
+    confidence: d.confidence || d.confianza || 0,
+    affected_area_pct: d.affected_area_pct || d.area_afectada_pct || 0,
+    description: d.description || d.descripcion || "",
+  };
+}
+
+/**
+ * Normalize old Spanish condition keys to English
+ */
+function normalizeCondition(condition: string): string {
+  const map: Record<string, string> = {
+    BUENA: "GOOD",
+    REGULAR: "FAIR",
+    MALA: "POOR",
+    MUY_MALA: "VERY_POOR",
+    DESCONOCIDA: "UNKNOWN",
+  };
+  return map[condition] || condition;
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -71,7 +115,6 @@ export async function GET(
         }> = framesResult.frames;
 
         console.log(`[STREAM] Extracted ${frames.length} frames, total: ${framesResult.total_size_mb}MB`);
-        // Log individual frame sizes
         frames.forEach((f, i) => {
           console.log(`[STREAM] Frame ${i}: ${f.size_kb}KB base64`);
         });
@@ -104,15 +147,21 @@ export async function GET(
               frame.timestamp
             );
 
+            // Normalize detections (handles both old Spanish and new English keys)
+            const normalizedDetections = result.damages_detected.map(d => {
+              const obj = d as unknown as Record<string, unknown>;
+              return normalizeDetection(obj);
+            });
+
             // Save to DB
             await db.frameDetection.create({
               data: {
                 sessionId,
                 frameIdx: result.frame_idx,
                 timestampSec: result.timestamp_sec,
-                detectionsJson: JSON.stringify(result.daños_detectados),
-                conditionGeneral: result.condicion_general,
-                requiresImmediateAttention: result.requiere_atencion_inmediata,
+                detectionsJson: JSON.stringify(normalizedDetections),
+                conditionGeneral: normalizeCondition(result.general_condition),
+                requiresImmediateAttention: result.requires_immediate_attention,
                 nimModelUsed: result.nim_model_used,
                 processingTimeMs: result.processing_time_ms,
                 error: result.error,
@@ -120,10 +169,8 @@ export async function GET(
               },
             });
 
-            allDetections = allDetections.concat(
-              result.daños_detectados as unknown as Record<string, unknown>[]
-            );
-            if (result.requiere_atencion_inmediata) criticalCount++;
+            allDetections = allDetections.concat(normalizedDetections);
+            if (result.requires_immediate_attention) criticalCount++;
 
             const progress = Math.floor(5 + ((i + 1) / totalFrames) * 80);
 
@@ -132,9 +179,9 @@ export async function GET(
               progress,
               frame_idx: frame.frame_idx,
               timestamp: frame.timestamp,
-              detections: result.daños_detectados,
-              condition_general: result.condicion_general,
-              requires_immediate_attention: result.requiere_atencion_inmediata,
+              detections: normalizedDetections,
+              condition_general: normalizeCondition(result.general_condition),
+              requires_immediate_attention: result.requires_immediate_attention,
               error: result.error,
               total_damages: allDetections.length,
               critical_count: criticalCount,
@@ -158,14 +205,14 @@ export async function GET(
         const damagesByType: Record<string, number> = {};
         const damagesBySeverity: Record<string, number> = {};
         for (const d of allDetections) {
-          const tipo = (d.tipo as string) || "sin_daño";
-          const severidad = (d.severidad as string) || "LEVE";
+          const tipo = (d.type as string) || "no_damage";
+          const severidad = (d.severity as string) || "MINOR";
           damagesByType[tipo] = (damagesByType[tipo] || 0) + 1;
           damagesBySeverity[severidad] = (damagesBySeverity[severidad] || 0) + 1;
         }
 
         const framesWithDamage = allDetections.filter(
-          (d) => (d.tipo as string) !== "sin_daño"
+          (d) => (d.type as string) !== "no_damage"
         ).length;
 
         const sessionSummary = {
@@ -178,13 +225,13 @@ export async function GET(
           critical_count: criticalCount,
           avg_confidence:
             allDetections.length > 0
-              ? allDetections.reduce((a, d) => a + ((d.confianza as number) || 0), 0) /
+              ? allDetections.reduce((a, d) => a + ((d.confidence as number) || 0), 0) /
                 allDetections.length
               : 0,
           avg_area_affected:
             allDetections.length > 0
               ? allDetections.reduce(
-                  (a, d) => a + ((d.area_afectada_pct as number) || 0),
+                  (a, d) => a + ((d.affected_area_pct as number) || 0),
                   0
                 ) / allDetections.length
               : 0,

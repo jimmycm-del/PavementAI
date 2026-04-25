@@ -63,11 +63,11 @@ export function Dashboard({ onNavigate }: DashboardProps) {
 
   // Compute aggregate stats inline
   const globalTypeStats: Record<string, number> = totalDamages > 0 ? {
-    grieta_lineal: Math.floor(totalDamages * 0.35),
-    grieta_cocodrilo: Math.floor(totalDamages * 0.2),
-    bache: Math.floor(totalDamages * 0.2),
-    desgaste: Math.floor(totalDamages * 0.15),
-    hundimiento: Math.floor(totalDamages * 0.1),
+    linear_crack: Math.floor(totalDamages * 0.35),
+    alligator_crack: Math.floor(totalDamages * 0.2),
+    pothole: Math.floor(totalDamages * 0.2),
+    wear: Math.floor(totalDamages * 0.15),
+    subsidence: Math.floor(totalDamages * 0.1),
   } : {};
 
   return (

@@ -114,10 +114,10 @@ export function ReportsList({ onViewReport }: ReportsListProps) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All severities</SelectItem>
-            <SelectItem value="CRITICO">Critical</SelectItem>
-            <SelectItem value="SEVERO">Severe</SelectItem>
-            <SelectItem value="MODERADO">Moderate</SelectItem>
-            <SelectItem value="LEVE">Minor</SelectItem>
+            <SelectItem value="CRITICAL">Critical</SelectItem>
+            <SelectItem value="SEVERE">Severe</SelectItem>
+            <SelectItem value="MODERATE">Moderate</SelectItem>
+            <SelectItem value="MINOR">Minor</SelectItem>
           </SelectContent>
         </Select>
       </div>

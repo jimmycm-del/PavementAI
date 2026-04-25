@@ -7,11 +7,21 @@ interface FrameCardProps {
   frameIdx: number;
   timestamp: number;
   detections: Array<{
-    tipo: string;
-    severidad: string;
-    confianza: number;
-    area_afectada_pct: number;
-    descripcion: string;
+    type: string;
+    severity: string;
+    confidence: number;
+    affected_area_pct: number;
+    description: string;
+    /** @deprecated Legacy Spanish field */
+    tipo?: string;
+    /** @deprecated Legacy Spanish field */
+    severidad?: string;
+    /** @deprecated Legacy Spanish field */
+    confianza?: number;
+    /** @deprecated Legacy Spanish field */
+    area_afectada_pct?: number;
+    /** @deprecated Legacy Spanish field */
+    descripcion?: string;
   }>;
   conditionGeneral: string;
   thumbnailB64?: string | null;
@@ -20,10 +30,17 @@ interface FrameCardProps {
 }
 
 const CONDITION_LABELS: Record<string, string> = {
+  GOOD: "Good",
+  FAIR: "Fair",
+  POOR: "Poor",
+  VERY_POOR: "Very Poor",
+  UNKNOWN: "Unknown",
+  // Legacy Spanish keys
   BUENA: "Good",
   REGULAR: "Fair",
   MALA: "Poor",
   MUY_MALA: "Very Poor",
+  DESCONOCIDA: "Unknown",
 };
 
 export function FrameCard({
@@ -35,8 +52,16 @@ export function FrameCard({
   error,
   requiresImmediateAttention,
 }: FrameCardProps) {
-  const hasDamage = detections.some((d) => d.tipo !== "sin_daño");
-  const criticalDamage = detections.some((d) => d.severidad === "CRÍTICO");
+  // Normalize: use English fields, fall back to legacy Spanish fields
+  const normalizedDetections = detections.map((d) => ({
+    type: d.type || d.tipo || "no_damage",
+    severity: d.severity || d.severidad || "MINOR",
+  }));
+
+  const hasDamage = normalizedDetections.some((d) => d.type !== "no_damage" && d.type !== "sin_daño" && d.type !== "sin_dano");
+  const criticalDamage = normalizedDetections.some(
+    (d) => d.severity === "CRITICAL" || d.severity === "CRÍTICO" || d.severity === "CRITICO"
+  );
 
   return (
     <Card
@@ -84,15 +109,15 @@ export function FrameCard({
           <p className="text-xs text-emerald-600">No damage detected</p>
         ) : (
           <div className="flex flex-wrap gap-1">
-            {detections.slice(0, 3).map((d, i) => (
+            {normalizedDetections.slice(0, 3).map((d, i) => (
               <div key={i} className="flex items-center gap-0.5">
-                <DamageTypeBadge tipo={d.tipo} />
-                <SeverityBadge severity={d.severidad} />
+                <DamageTypeBadge type={d.type} />
+                <SeverityBadge severity={d.severity} />
               </div>
             ))}
-            {detections.length > 3 && (
+            {normalizedDetections.length > 3 && (
               <span className="text-[10px] text-muted-foreground">
-                +{detections.length - 3} more
+                +{normalizedDetections.length - 3} more
               </span>
             )}
           </div>

@@ -212,8 +212,8 @@ export function Inspector({ onViewReport }: InspectorProps) {
                         {event.detections && event.detections.length > 0 ? (
                           event.detections.map((d, j) => (
                             <div key={j} className="flex flex-col gap-0.5">
-                              <DamageTypeBadge tipo={d.tipo} />
-                              <SeverityBadge severity={d.severidad} />
+                              <DamageTypeBadge type={d.type} tipo={d.type} />
+                              <SeverityBadge severity={d.severity} />
                             </div>
                           ))
                         ) : (

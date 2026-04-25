@@ -79,3 +79,39 @@ Stage Summary:
 - Damage type labels in English (Linear Crack, Pothole, Alligator Crack, etc.)
 - Report sections in English (Executive Summary, Key Findings, etc.)
 - Full end-to-end test verified with English output
+
+---
+Task ID: 4
+Agent: main
+Task: Full Spanish-to-English data model migration + add Asphalt Cost Estimator
+
+Work Log:
+- Updated nim-client.ts: VLM prompt now requests English JSON field names (damages_detected, type, severity, confidence, affected_area_pct, description, general_condition, requires_immediate_attention) and English enum values (MINOR/MODERATE/SEVERE/CRITICAL, GOOD/FAIR/POOR/VERY_POOR, linear_crack/alligator_crack/pothole/wear/subsidence/no_damage)
+- Added normalizeAnalysisResult() function in nim-client.ts for backward compatibility with old Spanish field names
+- Updated NIMAnalysisResult interface with English field names
+- Fixed Spanish error message "Error al generar reporte" → "Error Generating Report"
+- Updated pavement-api.ts: DamageDetection interface now uses English fields (type, severity, confidence, affected_area_pct, description)
+- Added calculateAsphaltCost() function and ASPHALT_PRICING_TIERS array to pavement-api.ts based on Elfsight calculator data
+- Updated badges.tsx: All lookup maps include both English and legacy Spanish keys for backward compatibility. Added `type` prop to DamageTypeBadge with deprecated `tipo` prop support
+- Updated damage-stats.tsx: DAMAGE_COLORS, SEVERITY_COLORS, DAMAGE_LABELS, SEVERITY_LABELS all include English and legacy Spanish keys. SeverityBarChart deduplicates legacy/English label pairs
+- Updated frame-card.tsx: Detection normalization with legacy Spanish field support. CONDITION_LABELS include English and Spanish keys. Critical damage check handles both CRITICAL and CRÍTICO
+- Updated inspector.tsx: DamageTypeBadge uses `type` prop, SeverityBadge uses `severity` prop
+- Updated reports-list.tsx: Severity filter values changed from Spanish (CRITICO/SEVERO/MODERADO/LEVE) to English (CRITICAL/SEVERE/MODERATE/MINOR)
+- Updated dashboard.tsx: globalTypeStats keys changed from Spanish to English
+- Updated stream/route.ts: Added normalizeDetection() and normalizeCondition() functions. All detections normalized to English before saving to DB and sending via SSE
+- Updated frames/route.ts: Added backward compatibility normalization when reading old data from DB
+- Updated report/route.ts: Added normalizeDamagesByType() and normalizeDamagesBySeverity() for old data compatibility
+- Created CostEstimator component: Interactive asphalt cost calculator based on Elfsight piecewise linear pricing model
+- Added CostEstimator to report-detail.tsx sidebar (below charts)
+- Lint passes clean, dev server running without errors
+
+Stage Summary:
+- Complete Spanish-to-English migration of all data model field names
+- Backward compatibility maintained: old DB data with Spanish keys is normalized to English when read
+- New AI analyses produce fully English JSON responses
+- Asphalt Cost Estimator added based on Elfsight calculator:
+  - Piecewise linear pricing: $3,728 base (100 sq ft) up to $116,851 (16,000 sq ft)
+  - 5 pricing tiers with different rates per sq ft
+  - Area clamped between 100-16,000 sq ft
+  - Shows rate per sq ft and tier range for current area
+  - Available in Report Detail page sidebar

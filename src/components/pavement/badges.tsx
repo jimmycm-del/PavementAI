@@ -3,24 +3,42 @@
 import { Badge } from "@/components/ui/badge";
 
 const SEVERITY_STYLES: Record<string, string> = {
+  MINOR: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  MODERATE: "bg-amber-100 text-amber-800 border-amber-300",
+  SEVERE: "bg-orange-100 text-orange-800 border-orange-300",
+  CRITICAL: "bg-red-100 text-red-800 border-red-300",
+  // Legacy Spanish keys (backward compatibility)
   LEVE: "bg-emerald-100 text-emerald-800 border-emerald-300",
   MODERADO: "bg-amber-100 text-amber-800 border-amber-300",
   SEVERO: "bg-orange-100 text-orange-800 border-orange-300",
   "CRÍTICO": "bg-red-100 text-red-800 border-red-300",
+  CRITICO: "bg-red-100 text-red-800 border-red-300",
 };
 
 const SEVERITY_DOT: Record<string, string> = {
+  MINOR: "bg-emerald-500",
+  MODERATE: "bg-amber-500",
+  SEVERE: "bg-orange-500",
+  CRITICAL: "bg-red-500",
+  // Legacy Spanish keys
   LEVE: "bg-emerald-500",
   MODERADO: "bg-amber-500",
   SEVERO: "bg-orange-500",
   "CRÍTICO": "bg-red-500",
+  CRITICO: "bg-red-500",
 };
 
 const SEVERITY_LABELS: Record<string, string> = {
+  MINOR: "Minor",
+  MODERATE: "Moderate",
+  SEVERE: "Severe",
+  CRITICAL: "Critical",
+  // Legacy Spanish keys
   LEVE: "Minor",
   MODERADO: "Moderate",
   SEVERO: "Severe",
   "CRÍTICO": "Critical",
+  CRITICO: "Critical",
 };
 
 interface SeverityBadgeProps {
@@ -42,31 +60,50 @@ export function SeverityBadge({ severity, className = "" }: SeverityBadgeProps) 
 }
 
 const DAMAGE_TYPE_LABELS: Record<string, string> = {
+  linear_crack: "Linear Crack",
+  alligator_crack: "Alligator Crack",
+  pothole: "Pothole",
+  wear: "Wear",
+  subsidence: "Subsidence",
+  no_damage: "No Damage",
+  // Legacy Spanish keys
   grieta_lineal: "Linear Crack",
   grieta_cocodrilo: "Alligator Crack",
   bache: "Pothole",
   desgaste: "Wear",
   hundimiento: "Subsidence",
   sin_daño: "No Damage",
+  sin_dano: "No Damage",
 };
 
 const DAMAGE_TYPE_ICONS: Record<string, string> = {
+  linear_crack: "📏",
+  alligator_crack: "🐊",
+  pothole: "🕳️",
+  wear: "🔄",
+  subsidence: "⬇️",
+  no_damage: "✅",
+  // Legacy Spanish keys
   grieta_lineal: "📏",
   grieta_cocodrilo: "🐊",
   bache: "🕳️",
   desgaste: "🔄",
   hundimiento: "⬇️",
   sin_daño: "✅",
+  sin_dano: "✅",
 };
 
 interface DamageTypeBadgeProps {
-  tipo: string;
+  type: string;
   className?: string;
+  /** @deprecated Use type instead */
+  tipo?: string;
 }
 
-export function DamageTypeBadge({ tipo, className = "" }: DamageTypeBadgeProps) {
-  const label = DAMAGE_TYPE_LABELS[tipo] || tipo;
-  const icon = DAMAGE_TYPE_ICONS[tipo] || "⚠️";
+export function DamageTypeBadge({ type, tipo, className = "" }: DamageTypeBadgeProps) {
+  const key = type || tipo || "";
+  const label = DAMAGE_TYPE_LABELS[key] || key;
+  const icon = DAMAGE_TYPE_ICONS[key] || "⚠️";
 
   return (
     <Badge variant="secondary" className={`text-xs ${className}`}>
@@ -105,6 +142,11 @@ export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
 }
 
 const CONDITION_STYLES: Record<string, string> = {
+  GOOD: "bg-emerald-100 text-emerald-800",
+  FAIR: "bg-amber-100 text-amber-800",
+  POOR: "bg-orange-100 text-orange-800",
+  VERY_POOR: "bg-red-100 text-red-800",
+  // Legacy Spanish keys
   BUENA: "bg-emerald-100 text-emerald-800",
   REGULAR: "bg-amber-100 text-amber-800",
   MALA: "bg-orange-100 text-orange-800",
@@ -112,6 +154,11 @@ const CONDITION_STYLES: Record<string, string> = {
 };
 
 const CONDITION_LABELS: Record<string, string> = {
+  GOOD: "Good",
+  FAIR: "Fair",
+  POOR: "Poor",
+  VERY_POOR: "Very Poor",
+  // Legacy Spanish keys
   BUENA: "Good",
   REGULAR: "Fair",
   MALA: "Poor",

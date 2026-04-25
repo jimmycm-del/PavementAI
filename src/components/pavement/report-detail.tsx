@@ -28,6 +28,7 @@ import {
 import {
   FrameCard,
 } from "@/components/pavement/frame-card";
+import { CostEstimator } from "@/components/pavement/cost-estimator";
 import ReactMarkdown from "react-markdown";
 
 interface ReportDetailProps {
@@ -161,7 +162,7 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
         </Card>
       </div>
 
-      {/* Charts and Report */}
+      {/* Charts, Cost Estimator, and Report */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Charts */}
         <div className="lg:col-span-1 space-y-4">
@@ -183,6 +184,8 @@ export function ReportDetail({ sessionId, onBack }: ReportDetailProps) {
               />
             </CardContent>
           </Card>
+          {/* Cost Estimator */}
+          <CostEstimator />
         </div>
 
         {/* Report Markdown */}

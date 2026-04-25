@@ -1,5 +1,4 @@
 // Frontend API client - all requests go through Next.js API routes
-// which proxy to the Python FastAPI backend on port 3030
 
 export interface SessionInfo {
   id: string;
@@ -47,11 +46,11 @@ export interface FrameDetection {
 }
 
 export interface DamageDetection {
-  tipo: string;
-  severidad: string;
-  confianza: number;
-  area_afectada_pct: number;
-  descripcion: string;
+  type: string;
+  severity: string;
+  confidence: number;
+  affected_area_pct: number;
+  description: string;
 }
 
 export interface SSEEvent {
@@ -172,3 +171,53 @@ export async function checkHealth(): Promise<HealthData> {
 export function getSSEUrl(sessionId: string): string {
   return `/api/sessions/${sessionId}/stream`;
 }
+
+/**
+ * Calculate asphalt paving cost estimate based on area
+ * Uses piecewise linear pricing model:
+ * - 100-1,000 sq ft: base $3,728.06 + $5.71/sq ft
+ * - 1,000-5,000 sq ft: base $8,863.92 + $6.79/sq ft
+ * - 5,000-8,000 sq ft: base $36,007.20 + $7.60/sq ft
+ * - 8,000-12,000 sq ft: base $58,794.30 + $6.37/sq ft
+ * - 12,000-16,000 sq ft: base $84,269.52 + $8.15/sq ft
+ */
+export function calculateAsphaltCost(lengthFt: number, widthFt: number): {
+  area: number;
+  cost: number;
+  minArea: boolean;
+  maxArea: boolean;
+} {
+  const rawArea = lengthFt * widthFt;
+  const area = Math.min(Math.max(rawArea, 100), 16000);
+  const minArea = rawArea < 100;
+  const maxArea = rawArea > 16000;
+
+  let cost: number;
+
+  if (area <= 100) {
+    cost = 3728.06;
+  } else if (area <= 1000) {
+    cost = 3728.06 + (area - 100) * ((8863.92 - 3728.06) / (1000 - 100));
+  } else if (area <= 5000) {
+    cost = 8863.92 + (area - 1000) * ((36007.20 - 8863.92) / (5000 - 1000));
+  } else if (area <= 8000) {
+    cost = 36007.20 + (area - 5000) * ((58794.30 - 36007.20) / (8000 - 5000));
+  } else if (area <= 12000) {
+    cost = 58794.30 + (area - 8000) * ((84269.52 - 58794.30) / (12000 - 8000));
+  } else {
+    cost = 84269.52 + (area - 12000) * ((116851.14 - 84269.52) / (16000 - 12000));
+  }
+
+  return { area, cost, minArea, maxArea };
+}
+
+/**
+ * Cost per sq ft at each tier
+ */
+export const ASPHALT_PRICING_TIERS = [
+  { min: 100, max: 1000, base: 3728.06, ratePerSqFt: (8863.92 - 3728.06) / (1000 - 100) },
+  { min: 1000, max: 5000, base: 8863.92, ratePerSqFt: (36007.20 - 8863.92) / (5000 - 1000) },
+  { min: 5000, max: 8000, base: 36007.20, ratePerSqFt: (58794.30 - 36007.20) / (8000 - 5000) },
+  { min: 8000, max: 12000, base: 58794.30, ratePerSqFt: (84269.52 - 58794.30) / (12000 - 8000) },
+  { min: 12000, max: 16000, base: 84269.52, ratePerSqFt: (116851.14 - 84269.52) / (16000 - 12000) },
+];

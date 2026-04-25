@@ -6,20 +6,20 @@ const NIM_PAYLOAD_LIMIT = 30 * 1024 * 1024; // 30MB safety margin (NVIDIA limit 
 const FRAME_ANALYSIS_PROMPT = `You are an expert pavement engineer. Analyze this image and detect damage on the road surface. For each damage found, respond ONLY with a valid JSON with this exact structure (no additional text, no markdown, no \`\`\`json):
 
 {
-  "daños_detectados": [
+  "damages_detected": [
     {
-      "tipo": "grieta_lineal|grieta_cocodrilo|bache|desgaste|hundimiento|sin_daño",
-      "severidad": "LEVE|MODERADO|SEVERO|CRÍTICO",
-      "confianza": 0.85,
-      "area_afectada_pct": 15,
-      "descripcion": "brief description in English"
+      "type": "linear_crack|alligator_crack|pothole|wear|subsidence|no_damage",
+      "severity": "MINOR|MODERATE|SEVERE|CRITICAL",
+      "confidence": 0.85,
+      "affected_area_pct": 15,
+      "description": "brief description in English"
     }
   ],
-  "condicion_general": "BUENA|REGULAR|MALA|MUY_MALA",
-  "requiere_atencion_inmediata": false
+  "general_condition": "GOOD|FAIR|POOR|VERY_POOR",
+  "requires_immediate_attention": false
 }
 
-If no visible damage, return daños_detectados: [] and condicion_general: "BUENA".`;
+If no visible damage, return damages_detected: [] and general_condition: "GOOD".`;
 
 const REPORT_SYSTEM_PROMPT = `You are a civil engineer expert in pavement. You will receive a summary of a video inspection and must generate a technical executive report in English with these exact sections:
 
@@ -51,15 +51,15 @@ function getFallbackVlm(): string {
 export interface NIMAnalysisResult {
   frame_idx: number;
   timestamp_sec: number;
-  daños_detectados: Array<{
-    tipo: string;
-    severidad: string;
-    confianza: number;
-    area_afectada_pct: number;
-    descripcion: string;
+  damages_detected: Array<{
+    type: string;
+    severity: string;
+    confidence: number;
+    affected_area_pct: number;
+    description: string;
   }>;
-  condicion_general: string;
-  requiere_atencion_inmediata: boolean;
+  general_condition: string;
+  requires_immediate_attention: boolean;
   nim_model_used: string;
   processing_time_ms: number;
   error: boolean;
@@ -98,15 +98,83 @@ function parseJsonResponse(content: string): Record<string, unknown> {
 }
 
 /**
+ * Normalize old Spanish field names to English (backward compatibility)
+ */
+function normalizeAnalysisResult(parsed: Record<string, unknown>): {
+  damages_detected: NIMAnalysisResult["damages_detected"];
+  general_condition: string;
+  requires_immediate_attention: boolean;
+} {
+  // Handle damages_detected (new) or daños_detectados (old)
+  let damages = parsed.damages_detected || parsed.daños_detectados || [];
+  if (Array.isArray(damages)) {
+    damages = damages.map((d: Record<string, unknown>) => ({
+      type: d.type || d.tipo || "no_damage",
+      severity: d.severity || d.severidad || "MINOR",
+      confidence: Number(d.confidence || d.confianza || 0),
+      affected_area_pct: Number(d.affected_area_pct || d.area_afectada_pct || 0),
+      description: String(d.description || d.descripcion || ""),
+    }));
+  }
+
+  const generalCondition = String(
+    parsed.general_condition || parsed.condicion_general || "UNKNOWN"
+  );
+  const requiresAttention = Boolean(
+    parsed.requires_immediate_attention || parsed.requiere_atencion_inmediata || false
+  );
+
+  // Normalize old Spanish condition values to English
+  const conditionMap: Record<string, string> = {
+    BUENA: "GOOD",
+    REGULAR: "FAIR",
+    MALA: "POOR",
+    MUY_MALA: "VERY_POOR",
+    DESCONOCIDA: "UNKNOWN",
+  };
+
+  // Normalize old Spanish severity values to English
+  const severityMap: Record<string, string> = {
+    LEVE: "MINOR",
+    MODERADO: "MODERATE",
+    SEVERO: "SEVERE",
+    "CRÍTICO": "CRITICAL",
+    CRITICO: "CRITICAL",
+  };
+
+  // Normalize old Spanish damage type values to English
+  const typeMap: Record<string, string> = {
+    grieta_lineal: "linear_crack",
+    grieta_cocodrilo: "alligator_crack",
+    bache: "pothole",
+    desgaste: "wear",
+    hundimiento: "subsidence",
+    sin_daño: "no_damage",
+    "sin_dano": "no_damage",
+  };
+
+  const normalizedCondition = conditionMap[generalCondition] || generalCondition;
+
+  damages = damages.map((d: { type: string; severity: string }) => ({
+    ...d,
+    type: typeMap[d.type] || d.type,
+    severity: severityMap[d.severity] || d.severity,
+  }));
+
+  return {
+    damages_detected: damages,
+    general_condition: normalizedCondition,
+    requires_immediate_attention: requiresAttention,
+  };
+}
+
+/**
  * Estimate the size of a base64-encoded image when wrapped in a JSON payload
  */
 function estimatePayloadSize(frameB64: string): number {
-  // The JSON payload structure:
-  // {"model":"...","messages":[{"role":"user","content":[{"type":"text","text":"..."},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}]}],"max_tokens":512,"temperature":0.1}
   const dataUri = `data:image/jpeg;base64,${frameB64}`;
   const textPromptLen = Buffer.byteLength(FRAME_ANALYSIS_PROMPT, 'utf-8');
   const modelLen = Buffer.byteLength(getVlmModel(), 'utf-8');
-  // JSON overhead keys + structure ~500 bytes
   const jsonOverhead = 500;
   return dataUri.length + textPromptLen + modelLen + jsonOverhead;
 }
@@ -125,8 +193,6 @@ function ensureFrameSizeLimit(frameB64: string): string {
   
   console.warn(`[NIM] Frame base64 too large: ${(currentSize / 1024).toFixed(1)}KB, max allowed: ${(maxSize / 1024).toFixed(0)}KB. Truncating is not possible - frame should have been compressed in Python.`);
   
-  // We can't resize in Node.js without sharp/canvas, so we'll just log the warning
-  // The Python script should handle compression, but if it fails, we'll try sending anyway
   return frameB64;
 }
 
@@ -143,9 +209,9 @@ export async function analyzeFrame(
     return {
       frame_idx: frameIdx,
       timestamp_sec: timestampSec,
-      daños_detectados: [],
-      condicion_general: "DESCONOCIDA",
-      requiere_atencion_inmediata: false,
+      damages_detected: [],
+      general_condition: "UNKNOWN",
+      requires_immediate_attention: false,
       nim_model_used: "none",
       processing_time_ms: 0,
       error: true,
@@ -166,9 +232,9 @@ export async function analyzeFrame(
     return {
       frame_idx: frameIdx,
       timestamp_sec: timestampSec,
-      daños_detectados: [],
-      condicion_general: "DESCONOCIDA",
-      requiere_atencion_inmediata: false,
+      damages_detected: [],
+      general_condition: "UNKNOWN",
+      requires_immediate_attention: false,
       nim_model_used: modelUsed,
       processing_time_ms: Date.now() - startTime,
       error: true,
@@ -265,6 +331,7 @@ export async function analyzeFrame(
       const data = await res.json();
       const content = data.choices?.[0]?.message?.content || "";
       const parsed = parseJsonResponse(content);
+      const normalized = normalizeAnalysisResult(parsed);
       const processingTimeMs = Date.now() - startTime;
 
       console.log(`[NIM] Frame ${frameIdx} analyzed successfully in ${processingTimeMs}ms with ${modelUsed}`);
@@ -272,9 +339,9 @@ export async function analyzeFrame(
       return {
         frame_idx: frameIdx,
         timestamp_sec: timestampSec,
-        daños_detectados: (parsed as Record<string, unknown>).daños_detectados as NIMAnalysisResult["daños_detectados"] || [],
-        condicion_general: ((parsed as Record<string, unknown>).condicion_general as string) || "DESCONOCIDA",
-        requiere_atencion_inmediata: ((parsed as Record<string, unknown>).requiere_atencion_inmediata as boolean) || false,
+        damages_detected: normalized.damages_detected,
+        general_condition: normalized.general_condition,
+        requires_immediate_attention: normalized.requires_immediate_attention,
         nim_model_used: modelUsed,
         processing_time_ms: processingTimeMs,
         error: false,
@@ -297,9 +364,9 @@ export async function analyzeFrame(
   return {
     frame_idx: frameIdx,
     timestamp_sec: timestampSec,
-    daños_detectados: [],
-    condicion_general: "DESCONOCIDA",
-    requiere_atencion_inmediata: false,
+    damages_detected: [],
+    general_condition: "UNKNOWN",
+    requires_immediate_attention: false,
     nim_model_used: modelUsed,
     processing_time_ms: processingTimeMs,
     error: true,
@@ -362,7 +429,7 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
     } catch (e) {
       if (attempt === 2) {
         const errMsg = e instanceof Error ? e.message : String(e);
-        return `## Error al generar reporte\n\n${errMsg}\n\n### Data Summary\n\n\`\`\`json\n${summaryText}\n\`\`\``;
+        return `## Error Generating Report\n\n${errMsg}\n\n### Data Summary\n\n\`\`\`json\n${summaryText}\n\`\`\``;
       }
       const waitTime = Math.pow(2, attempt) * 1000;
       await new Promise((resolve) => setTimeout(resolve, waitTime));

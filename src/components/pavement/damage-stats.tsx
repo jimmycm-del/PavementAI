@@ -14,35 +14,63 @@ import {
 } from "recharts";
 
 const DAMAGE_COLORS: Record<string, string> = {
+  linear_crack: "#f59e0b",
+  alligator_crack: "#ef4444",
+  pothole: "#8b5cf6",
+  wear: "#06b6d4",
+  subsidence: "#ec4899",
+  no_damage: "#10b981",
+  // Legacy Spanish keys
   grieta_lineal: "#f59e0b",
   grieta_cocodrilo: "#ef4444",
   bache: "#8b5cf6",
   desgaste: "#06b6d4",
   hundimiento: "#ec4899",
   sin_daño: "#10b981",
+  sin_dano: "#10b981",
 };
 
 const SEVERITY_COLORS: Record<string, string> = {
+  MINOR: "#10b981",
+  MODERATE: "#f59e0b",
+  SEVERE: "#f97316",
+  CRITICAL: "#ef4444",
+  // Legacy Spanish keys
   LEVE: "#10b981",
   MODERADO: "#f59e0b",
   SEVERO: "#f97316",
   "CRÍTICO": "#ef4444",
+  CRITICO: "#ef4444",
 };
 
 const DAMAGE_LABELS: Record<string, string> = {
+  linear_crack: "Linear Crack",
+  alligator_crack: "Alligator Crack",
+  pothole: "Pothole",
+  wear: "Wear",
+  subsidence: "Subsidence",
+  no_damage: "No Damage",
+  // Legacy Spanish keys
   grieta_lineal: "Linear Crack",
   grieta_cocodrilo: "Alligator Crack",
   bache: "Pothole",
   desgaste: "Wear",
   hundimiento: "Subsidence",
   sin_daño: "No Damage",
+  sin_dano: "No Damage",
 };
 
 const SEVERITY_LABELS: Record<string, string> = {
+  MINOR: "Minor",
+  MODERATE: "Moderate",
+  SEVERE: "Severe",
+  CRITICAL: "Critical",
+  // Legacy Spanish keys
   LEVE: "Minor",
   MODERADO: "Moderate",
   SEVERO: "Severe",
   "CRÍTICO": "Critical",
+  CRITICO: "Critical",
 };
 
 interface DamageStatsProps {
@@ -58,7 +86,7 @@ export function DamageStatsPie({
   damagesByType: Record<string, number>;
 }) {
   const data = Object.entries(damagesByType)
-    .filter(([key]) => key !== "sin_daño")
+    .filter(([key]) => key !== "no_damage" && key !== "sin_daño" && key !== "sin_dano")
     .map(([key, value]) => ({
       name: DAMAGE_LABELS[key] || key,
       value,
@@ -106,9 +134,16 @@ export function SeverityBarChart({
 }: {
   damagesBySeverity: Record<string, number>;
 }) {
-  const order = ["LEVE", "MODERADO", "SEVERO", "CRÍTICO"];
+  const order = ["MINOR", "MODERATE", "SEVERE", "CRITICAL", "LEVE", "MODERADO", "SEVERO", "CRÍTICO", "CRITICO"];
+  const seen = new Set<string>();
   const data = order
-    .filter((k) => damagesBySeverity[k] !== undefined)
+    .filter((k) => {
+      if (damagesBySeverity[k] === undefined) return false;
+      const label = SEVERITY_LABELS[k] || k;
+      if (seen.has(label)) return false;
+      seen.add(label);
+      return true;
+    })
     .map((key) => ({
       name: SEVERITY_LABELS[key] || key,
       count: damagesBySeverity[key] || 0,
