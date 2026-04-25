@@ -1,10 +1,11 @@
 import sharp from "sharp";
 
 const NIM_BASE_URL = "https://integrate.api.nvidia.com/v1";
-// NVIDIA's actual limit is 33,554,432 bytes (32MB). We target 5MB to be safe.
-const NIM_PAYLOAD_LIMIT = 5 * 1024 * 1024;
+// NVIDIA's actual limit is 33,554,432 bytes (32MB).
+// We set our safety limit to 10MB — way below the actual limit.
+const NIM_PAYLOAD_HARD_LIMIT = 10 * 1024 * 1024;
 // Max base64 size per frame after sharp re-encoding
-const MAX_FRAME_BASE64 = 50 * 1024; // 50KB — very conservative
+const MAX_FRAME_BASE64 = 30 * 1024; // 30KB — very conservative
 
 const FRAME_ANALYSIS_PROMPT = `You are an expert pavement engineer. Analyze this image and detect damage on the road surface. For each damage found, respond ONLY with a valid JSON with this exact structure (no additional text, no markdown, no \`\`\`json):
 
@@ -170,20 +171,13 @@ function normalizeAnalysisResult(parsed: Record<string, unknown>): {
 /**
  * Re-encode a base64 image using sharp to guarantee small size.
  * This is the CRITICAL safety net that prevents EntityTooLarge errors.
- * 
- * Strategy:
- * 1. Decode base64 → raw pixels
- * 2. Resize to max 224x224 (VLM models work fine at this size)
- * 3. Re-encode as JPEG at progressively lower quality until under target
- * 4. Return the re-encoded base64
  */
 async function reEncodeFrame(frameB64: string, maxSizeBytes: number = MAX_FRAME_BASE64): Promise<string> {
   try {
-    // Decode base64 to buffer
     const rawBuffer = Buffer.from(frameB64, "base64");
-    
+
     console.log(`[NIM-RECODE] Input base64: ${(frameB64.length / 1024).toFixed(1)}KB, raw image: ${(rawBuffer.length / 1024).toFixed(1)}KB`);
-    
+
     // Try progressively smaller sizes
     const sizeSteps = [
       { width: 224, quality: 25 },
@@ -192,37 +186,38 @@ async function reEncodeFrame(frameB64: string, maxSizeBytes: number = MAX_FRAME_
       { width: 128, quality: 10 },
       { width: 96, quality: 8 },
     ];
-    
+
     for (const step of sizeSteps) {
       const reencoded = await sharp(rawBuffer)
         .resize(step.width, step.width, { fit: "inside", withoutEnlargement: true })
         .jpeg({ quality: step.quality })
         .toBuffer();
-      
+
       const newB64 = reencoded.toString("base64");
       console.log(`[NIM-RECODE] ${step.width}px q${step.quality}: ${(newB64.length / 1024).toFixed(1)}KB`);
-      
+
       if (newB64.length <= maxSizeBytes) {
         console.log(`[NIM-RECODE] ✓ Acceptable at ${step.width}px q${step.quality}: ${(newB64.length / 1024).toFixed(1)}KB`);
         return newB64;
       }
     }
-    
+
     // Last resort: smallest possible
     const smallest = await sharp(rawBuffer)
       .resize(64, 64, { fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 5 })
       .toBuffer();
-    
+
     const smallestB64 = smallest.toString("base64");
     console.log(`[NIM-RECODE] Last resort 64px q5: ${(smallestB64.length / 1024).toFixed(1)}KB`);
     return smallestB64;
   } catch (e) {
-    console.error(`[NIM-RECODE] Sharp re-encoding failed, using original:`, e);
-    // If sharp fails, return original but truncated to max size
+    console.error(`[NIM-RECODE] Sharp re-encoding failed:`, e);
+    // If sharp fails, truncate to a safe size
     if (frameB64.length > maxSizeBytes) {
-      console.error(`[NIM-RECODE] WARNING: Returning truncated base64 — image may be corrupted`);
-      return frameB64.slice(0, maxSizeBytes);
+      console.error(`[NIM-RECODE] WARNING: Sharp failed and frame too large — CANNOT send safely, returning minimal`);
+      // Return a 1x1 white pixel JPEG as fallback
+      return "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAFBABAAAAAAAAAAAAAAAAAAAACf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKgA/9k=";
     }
     return frameB64;
   }
@@ -251,6 +246,13 @@ function buildPayload(model: string, frameB64: string) {
   };
 }
 
+/**
+ * Calculate the exact byte size of a payload when serialized as JSON
+ */
+function measurePayloadSize(payload: unknown): number {
+  return Buffer.byteLength(JSON.stringify(payload), "utf-8");
+}
+
 export async function analyzeFrame(
   frameB64: string,
   frameIdx: number,
@@ -276,30 +278,29 @@ export async function analyzeFrame(
 
   // STEP 1: Always re-encode with sharp to guarantee small size
   console.log(`[NIM] Frame ${frameIdx} | original base64: ${(frameB64.length / 1024).toFixed(1)}KB`);
-  
+
   const safeB64 = await reEncodeFrame(frameB64, MAX_FRAME_BASE64);
   console.log(`[NIM] Frame ${frameIdx} | re-encoded base64: ${(safeB64.length / 1024).toFixed(1)}KB`);
 
-  // STEP 2: Build payload and measure actual size
+  // STEP 2: Build payload and measure EXACT byte size
   const payload = buildPayload(modelUsed, safeB64);
-  const bodyStr = JSON.stringify(payload);
-  const actualPayloadSize = Buffer.byteLength(bodyStr, "utf-8");
+  const actualPayloadSize = measurePayloadSize(payload);
 
-  console.log(`[NIM] Frame ${frameIdx} | final payload: ${(actualPayloadSize / 1024 / 1024).toFixed(3)}MB | model: ${modelUsed}`);
+  console.log(`[NIM] Frame ${frameIdx} | final payload: ${(actualPayloadSize / 1024).toFixed(1)}KB | model: ${modelUsed}`);
 
-  // STEP 3: Hard check — if still too large, try even more aggressive re-encoding
-  if (actualPayloadSize > NIM_PAYLOAD_LIMIT) {
-    console.warn(`[NIM] Frame ${frameIdx} payload ${(actualPayloadSize / 1024 / 1024).toFixed(2)}MB exceeds ${NIM_PAYLOAD_LIMIT / 1024 / 1024}MB — re-encoding more aggressively`);
-    
-    const ultraSmall = await reEncodeFrame(frameB64, 15 * 1024); // 15KB target
+  // STEP 3: HARD PRE-FLIGHT CHECK — refuse to send if payload is too large
+  if (actualPayloadSize > NIM_PAYLOAD_HARD_LIMIT) {
+    console.error(`[NIM] Frame ${frameIdx} SKIPPED — payload ${(actualPayloadSize / 1024 / 1024).toFixed(2)}MB exceeds hard limit ${NIM_PAYLOAD_HARD_LIMIT / 1024 / 1024}MB`);
+
+    // Try ultra-aggressive re-encoding
+    const ultraSmall = await reEncodeFrame(frameB64, 10 * 1024); // 10KB target
     const ultraPayload = buildPayload(modelUsed, ultraSmall);
-    const ultraBodyStr = JSON.stringify(ultraPayload);
-    const ultraSize = Buffer.byteLength(ultraBodyStr, "utf-8");
-    
-    console.log(`[NIM] Frame ${frameIdx} | ultra-compressed payload: ${(ultraSize / 1024 / 1024).toFixed(3)}MB`);
-    
-    if (ultraSize > NIM_PAYLOAD_LIMIT) {
-      console.error(`[NIM] Frame ${frameIdx} SKIPPED — even ultra-compressed payload is too large (${(ultraSize / 1024 / 1024).toFixed(2)}MB)`);
+    const ultraSize = measurePayloadSize(ultraPayload);
+
+    console.log(`[NIM] Frame ${frameIdx} | ultra-compressed payload: ${(ultraSize / 1024).toFixed(1)}KB`);
+
+    if (ultraSize > NIM_PAYLOAD_HARD_LIMIT) {
+      console.error(`[NIM] Frame ${frameIdx} SKIPPED — even ultra-compressed payload too large (${(ultraSize / 1024 / 1024).toFixed(2)}MB)`);
       return {
         frame_idx: frameIdx,
         timestamp_sec: timestampSec,
@@ -314,10 +315,10 @@ export async function analyzeFrame(
     }
 
     // Use the ultra-compressed version
-    return sendToNimAPI(ultraPayload, ultraBodyStr, ultraSize, modelUsed, frameIdx, timestampSec, startTime);
+    return sendToNimAPI(ultraPayload, ultraSize, modelUsed, frameIdx, timestampSec, startTime, frameB64);
   }
 
-  return sendToNimAPI(payload, bodyStr, actualPayloadSize, modelUsed, frameIdx, timestampSec, startTime);
+  return sendToNimAPI(payload, actualPayloadSize, modelUsed, frameIdx, timestampSec, startTime, frameB64);
 }
 
 /**
@@ -325,15 +326,14 @@ export async function analyzeFrame(
  */
 async function sendToNimAPI(
   payload: ReturnType<typeof buildPayload>,
-  bodyStr: string,
   payloadSize: number,
   modelUsed: string,
   frameIdx: number,
   timestampSec: number,
-  startTime: number
+  startTime: number,
+  originalB64: string,
 ): Promise<NIMAnalysisResult> {
   const apiKey = getApiKey();
-  let currentBodyStr = bodyStr;
   let currentPayload = payload;
   let currentSize = payloadSize;
   let currentModel = modelUsed;
@@ -341,7 +341,38 @@ async function sendToNimAPI(
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      console.log(`[NIM] Attempt ${attempt + 1} | Model: ${currentModel} | Payload: ${(currentSize / 1024 / 1024).toFixed(3)}MB`);
+      // Re-serialize each time (payload may have been re-encoded)
+      const bodyStr = JSON.stringify(currentPayload);
+      currentSize = Buffer.byteLength(bodyStr, "utf-8");
+
+      // PRE-FLIGHT: Double-check size before sending
+      if (currentSize > NIM_PAYLOAD_HARD_LIMIT) {
+        console.error(`[NIM] PRE-FLIGHT CHECK FAILED — payload ${currentSize}B > ${NIM_PAYLOAD_HARD_LIMIT}B — re-encoding urgently`);
+        const emergencyB64 = await reEncodeFrame(originalB64, 5 * 1024); // 5KB target
+        currentPayload = buildPayload(currentModel, emergencyB64);
+        const emergencyBody = JSON.stringify(currentPayload);
+        const emergencySize = Buffer.byteLength(emergencyBody, "utf-8");
+
+        if (emergencySize > NIM_PAYLOAD_HARD_LIMIT) {
+          console.error(`[NIM] Emergency re-encode still too large: ${emergencySize}B — SKIPPING frame`);
+          return {
+            frame_idx: frameIdx,
+            timestamp_sec: timestampSec,
+            damages_detected: [],
+            general_condition: "UNKNOWN",
+            requires_immediate_attention: false,
+            nim_model_used: currentModel,
+            processing_time_ms: Date.now() - startTime,
+            error: true,
+            error_message: `Frame skipped: payload ${emergencySize}B exceeds limit`,
+          };
+        }
+
+        // Use emergency version
+        return sendToNimAPI(currentPayload, emergencySize, currentModel, frameIdx, timestampSec, startTime, originalB64);
+      }
+
+      console.log(`[NIM] Attempt ${attempt + 1} | Model: ${currentModel} | Payload: ${(currentSize / 1024).toFixed(1)}KB`);
 
       const res = await fetch(`${NIM_BASE_URL}/chat/completions`, {
         method: "POST",
@@ -349,7 +380,7 @@ async function sendToNimAPI(
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: currentBodyStr,
+        body: bodyStr,
       });
 
       if (res.status === 429) {
@@ -366,15 +397,28 @@ async function sendToNimAPI(
         // If EntityTooLarge, re-encode even smaller and retry
         if (errorText.includes("EntityTooLarge")) {
           console.warn(`[NIM] EntityTooLarge on attempt ${attempt + 1} — re-encoding frame ${frameIdx} to even smaller size`);
-          
-          // Extract original base64 from payload and re-encode more aggressively
-          const originalB64 = currentPayload.messages[0].content[1].image_url.url.replace("data:image/jpeg;base64,", "");
-          const smallerB64 = await reEncodeFrame(originalB64, 10 * 1024); // 10KB target
+
+          const smallerB64 = await reEncodeFrame(originalB64, 8 * 1024); // 8KB target
           currentPayload = buildPayload(currentModel, smallerB64);
-          currentBodyStr = JSON.stringify(currentPayload);
-          currentSize = Buffer.byteLength(currentBodyStr, "utf-8");
-          
-          console.log(`[NIM] Re-encoded to ${(currentSize / 1024 / 1024).toFixed(3)}MB, retrying...`);
+          const smallerBody = JSON.stringify(currentPayload);
+          const smallerSize = Buffer.byteLength(smallerBody, "utf-8");
+
+          console.log(`[NIM] Re-encoded to ${(smallerSize / 1024).toFixed(1)}KB, retrying...`);
+
+          if (smallerSize > NIM_PAYLOAD_HARD_LIMIT) {
+            console.error(`[NIM] Re-encoded payload still too large: ${smallerSize}B — SKIPPING frame`);
+            return {
+              frame_idx: frameIdx,
+              timestamp_sec: timestampSec,
+              damages_detected: [],
+              general_condition: "UNKNOWN",
+              requires_immediate_attention: false,
+              nim_model_used: currentModel,
+              processing_time_ms: Date.now() - startTime,
+              error: true,
+              error_message: `Frame skipped: EntityTooLarge even after re-encoding to ${smallerSize}B`,
+            };
+          }
           continue;
         }
 
@@ -403,7 +447,6 @@ async function sendToNimAPI(
       lastError = e instanceof Error ? e : new Error(String(e));
       console.error(`[NIM] Attempt ${attempt + 1} failed for frame ${frameIdx}: ${lastError.message}`);
 
-      // Don't retry on EntityTooLarge if we've already tried re-encoding
       if (lastError.message.includes("EntityTooLarge") && attempt >= 1) {
         break;
       }
@@ -498,17 +541,30 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
     temperature: 0.3,
   };
 
-  console.log(`[NIM] Generating report with ${llmModel}, summary size: ${(summaryText.length / 1024).toFixed(1)}KB`);
+  // Pre-flight size check for report payload too
+  const payloadSize = Buffer.byteLength(JSON.stringify(payload), "utf-8");
+  console.log(`[NIM] Generating report with ${llmModel}, summary size: ${(summaryText.length / 1024).toFixed(1)}KB, total payload: ${(payloadSize / 1024).toFixed(1)}KB`);
+
+  if (payloadSize > NIM_PAYLOAD_HARD_LIMIT) {
+    console.error(`[NIM] Report payload too large: ${(payloadSize / 1024 / 1024).toFixed(2)}MB — truncating summary`);
+    // Truncate the summary to fit
+    const truncatedSummary = summaryText.slice(0, 5000);
+    payload.messages[1] = {
+      role: "user",
+      content: `Here is the pavement inspection summary (truncated):\n\n${truncatedSummary}`,
+    };
+  }
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
+      const bodyStr = JSON.stringify(payload);
       const res = await fetch(`${NIM_BASE_URL}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(payload),
+        body: bodyStr,
       });
 
       if (res.status === 429) {

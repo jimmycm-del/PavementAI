@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { analyzeFrame, generateReport } from "@/lib/nim-client";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { readFile } from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 
@@ -65,10 +66,9 @@ async function saveProgress(
   }
 ) {
   try {
-    // Use a raw query to avoid Prisma validation issues with concurrent updates
     const session = await db.session.findUnique({ where: { id: sessionId } });
     if (!session) return;
-    
+
     let existing: Record<string, unknown> = {};
     try {
       existing = JSON.parse(session.progressInfo || "{}");
@@ -96,14 +96,13 @@ export async function POST(
 
   // Prevent double processing
   if (session.status === "PROCESSING" || session.status === "COMPLETED") {
-    return NextResponse.json({ 
+    return NextResponse.json({
       message: `Session already ${session.status.toLowerCase()}`,
-      status: session.status 
+      status: session.status
     });
   }
 
   // Start processing in the background — do NOT await
-  // The frontend will poll /api/sessions/[id]/progress for updates
   processSession(sessionId, session.videoPath).catch((e) => {
     console.error("[STREAM] Background processing error:", e);
   });
@@ -122,21 +121,25 @@ async function processSession(sessionId: string, videoPath: string) {
 
     await saveProgress(sessionId, { message: "Extracting frames from video..." });
 
-    // Extract frames using Python script
+    // Extract frames using Python script — NOW saves frames to disk
     const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
-    const maxFrames = Math.min(parseInt(process.env.MAX_FRAMES_PER_SESSION || "8"), 8);
+    const maxFrames = Math.min(parseInt(process.env.MAX_FRAMES_PER_SESSION || "6"), 6);
     const pythonBin = process.env.PYTHON_BIN || path.join(process.cwd(), "scripts/run_python.sh");
     const scriptPath = path.join(process.cwd(), "scripts/video_processor.py");
-    
-    console.log(`[STREAM] Running: ${pythonBin} ${scriptPath} extract_frames ${videoPath} ${fps} ${maxFrames}`);
-    
+
+    // Output directory is the same as where the video is stored
+    const sessionDir = path.dirname(videoPath);
+
+    console.log(`[STREAM] Running: ${pythonBin} ${scriptPath} extract_frames ${videoPath} ${sessionDir} ${fps} ${maxFrames}`);
+
     const { stdout, stderr } = await execFileAsync(pythonBin, [
       scriptPath,
       "extract_frames",
       videoPath,
+      sessionDir,
       String(fps),
       String(maxFrames),
-    ], { timeout: 120000, maxBuffer: 50 * 1024 * 1024 });
+    ], { timeout: 180000, maxBuffer: 10 * 1024 * 1024 }); // Reduced maxBuffer since no base64 in stdout
 
     if (stderr) {
       console.log(`[STREAM] Python stderr: ${stderr.slice(0, 500)}`);
@@ -149,22 +152,24 @@ async function processSession(sessionId: string, videoPath: string) {
       console.error(`[STREAM] Failed to parse Python output: ${stdout.slice(0, 500)}`);
       throw new Error(`Frame extraction failed: could not parse output`);
     }
-    
+
     if (framesResult.error) {
       throw new Error(String(framesResult.error));
     }
 
     const frames: Array<{
       timestamp: number;
-      base64_jpg: string;
       frame_idx: number;
-      thumbnail_b64: string;
+      frame_path: string;
+      thumb_path: string;
+      thumb_b64: string;
       size_kb: number;
+      file_size_bytes: number;
     }> = framesResult.frames;
 
-    console.log(`[STREAM] Extracted ${frames.length} frames, total: ${framesResult.total_size_mb}MB`);
+    console.log(`[STREAM] Extracted ${frames.length} frames (saved to disk)`);
     frames.forEach((f, i) => {
-      console.log(`[STREAM] Frame ${i}: ${f.size_kb}KB base64`);
+      console.log(`[STREAM] Frame ${i}: path=${f.frame_path} file_size=${f.file_size_bytes}B`);
     });
 
     const totalFrames = frames.length;
@@ -174,24 +179,50 @@ async function processSession(sessionId: string, videoPath: string) {
       data: { totalFrames },
     });
 
-    await saveProgress(sessionId, { 
+    await saveProgress(sessionId, {
       message: `Extracted ${totalFrames} frames. Starting AI analysis...`,
     });
 
-    // Process each frame
+    // Process each frame — read from disk, not from memory
     let allDetections: Array<Record<string, unknown>> = [];
     let criticalCount = 0;
 
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i];
       try {
+        // Read frame JPEG from disk and convert to base64
+        const frameBuffer = await readFile(frame.frame_path);
+        const frameB64 = frameBuffer.toString("base64");
+
+        console.log(`[STREAM] Frame ${i}: read ${frameBuffer.length}B from disk → base64 ${frameB64.length}B`);
+
+        // Safety check: if base64 is suspiciously large, skip
+        if (frameB64.length > 100 * 1024) {
+          console.error(`[STREAM] Frame ${i} base64 too large (${(frameB64.length / 1024).toFixed(1)}KB) — skipping`);
+          await db.frameDetection.create({
+            data: {
+              sessionId,
+              frameIdx: frame.frame_idx,
+              timestampSec: frame.timestamp,
+              detectionsJson: "[]",
+              conditionGeneral: "UNKNOWN",
+              requiresImmediateAttention: false,
+              nimModelUsed: "none",
+              processingTimeMs: 0,
+              error: true,
+              frameThumbnailB64: frame.thumb_b64,
+            },
+          });
+          continue;
+        }
+
         const result = await analyzeFrame(
-          frame.base64_jpg,
+          frameB64,
           frame.frame_idx,
           frame.timestamp
         );
 
-        // Normalize detections (handles both old Spanish and new English keys)
+        // Normalize detections
         const normalizedDetections = result.damages_detected.map(d => {
           const obj = d as unknown as Record<string, unknown>;
           return normalizeDetection(obj);
@@ -209,7 +240,7 @@ async function processSession(sessionId: string, videoPath: string) {
             nimModelUsed: result.nim_model_used,
             processingTimeMs: result.processing_time_ms,
             error: result.error,
-            frameThumbnailB64: frame.thumbnail_b64,
+            frameThumbnailB64: frame.thumb_b64,
           },
         });
 
@@ -225,7 +256,6 @@ async function processSession(sessionId: string, videoPath: string) {
 
       } catch (e) {
         console.error(`[STREAM] Frame ${frame.frame_idx} error:`, e);
-        // Save error frame to DB
         await db.frameDetection.create({
           data: {
             sessionId,
@@ -237,7 +267,7 @@ async function processSession(sessionId: string, videoPath: string) {
             nimModelUsed: "none",
             processingTimeMs: 0,
             error: true,
-            frameThumbnailB64: frame.thumbnail_b64,
+            frameThumbnailB64: frame.thumb_b64,
           },
         });
       }
@@ -311,13 +341,13 @@ async function processSession(sessionId: string, videoPath: string) {
       where: { id: sessionId },
       data: { status: "FAILED" },
     });
-    await saveProgress(sessionId, { 
+    await saveProgress(sessionId, {
       message: e instanceof Error ? e.message : String(e),
     });
   }
 }
 
-// Keep GET for backward compatibility (SSE) — but also process in background
+// Keep GET for backward compatibility
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -332,7 +362,6 @@ export async function GET(
     });
   }
 
-  // If already completed or processing, just return current status
   if (session.status === "COMPLETED" || session.status === "PROCESSING") {
     return NextResponse.json({
       status: session.status,
@@ -340,7 +369,6 @@ export async function GET(
     });
   }
 
-  // Start processing in background
   processSession(sessionId, session.videoPath).catch((e) => {
     console.error("[STREAM] Background processing error:", e);
   });
