@@ -30,7 +30,11 @@ const REPORT_SYSTEM_PROMPT = `You are a civil engineer expert in pavement. You w
 ## REPAIR COST ESTIMATES
 ## CONCLUSION
 
-Use technical but accessible language. Include specific quantities (estimated linear meters, % of affected area). For costs use ranges in USD/m² typical of the industry.`;
+IMPORTANT: All measurements must be in Imperial units (feet/ft, square feet/sq ft). Never use meters or square meters.
+- Use linear feet (ft) for crack lengths and dimensions
+- Use square feet (sq ft) for areas
+- Use USD per sq ft (USD/sq ft) for cost rates
+- Use technical but accessible language. Include specific quantities (estimated linear feet, % of affected area, area in sq ft). For costs use ranges in USD/sq ft typical of the US pavement industry.`;
 
 function getApiKey(): string {
   return process.env.NVIDIA_API_KEY || "";
