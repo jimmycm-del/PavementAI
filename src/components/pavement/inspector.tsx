@@ -25,6 +25,7 @@ import {
   Clock,
   Zap,
   Eye,
+  RefreshCw,
 } from "lucide-react";
 
 interface InspectorProps {
@@ -90,11 +91,20 @@ export function Inspector({ onViewReport }: InspectorProps) {
 
     try {
       const result: SessionCreateResponse = await uploadVideo(file);
+      console.log("[INSPECTOR] Upload complete, session:", result.session_id);
       setSessionId(result.session_id);
       setUploading(false);
       setAnalyzing(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload video");
+      const errMsg = err instanceof Error ? err.message : "Failed to upload video";
+      console.error("[INSPECTOR] Upload failed:", errMsg);
+      // Try to extract a cleaner error message from JSON
+      try {
+        const parsed = JSON.parse(errMsg);
+        setError(parsed.error || errMsg);
+      } catch {
+        setError(errMsg);
+      }
       setUploading(false);
     }
   };
@@ -107,6 +117,17 @@ export function Inspector({ onViewReport }: InspectorProps) {
     setUploading(false);
     setAnalyzing(false);
     setError(null);
+  };
+
+  // Determine the phase label for the progress display
+  const getPhaseLabel = () => {
+    if (sse.completed) return "Analysis Complete";
+    if (sse.error) return "Processing Error";
+    if (sse.statusMessage) return sse.statusMessage;
+    if (sse.progress <= 3) return "Extracting frames from video...";
+    if (sse.progress >= 90) return "Generating executive report...";
+    if (sse.progress > 3) return "Analyzing frames with AI...";
+    return "Processing...";
   };
 
   // Show analysis in progress
@@ -138,24 +159,27 @@ export function Inspector({ onViewReport }: InspectorProps) {
                 <div className="flex items-center gap-2">
                   {sse.completed ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  ) : sse.error ? (
+                    <AlertTriangle className="w-5 h-5 text-red-500" />
                   ) : (
                     <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
                   )}
                   <span className="text-sm font-medium">
-                    {sse.completed
-                      ? "Analysis Complete"
-                      : sse.statusMessage || "Processing..."}
+                    {getPhaseLabel()}
                   </span>
                 </div>
-                <span className="text-sm text-muted-foreground">
-                  {sse.progress}%
+                <span className="text-sm font-mono text-muted-foreground">
+                  {Math.max(0, sse.progress)}%
                 </span>
               </div>
-              <Progress value={sse.progress} className="h-2" />
+              <Progress
+                value={Math.max(0, sse.progress)}
+                className="h-2"
+              />
               <div className="grid grid-cols-3 gap-4 text-center">
                 <div>
                   <p className="text-lg font-bold text-foreground">
-                    {sse.framesProcessed}/{sse.totalFrames}
+                    {sse.framesProcessed}/{sse.totalFrames || "—"}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Frames Processed
@@ -203,7 +227,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                         {event.timestamp?.toFixed(1)}s
                       </span>
                     </div>
-                    {event.type === "frame_error" ? (
+                    {event.error ? (
                       <div className="p-2 bg-red-50 rounded text-red-600 text-[10px]">
                         Analysis error
                       </div>
@@ -234,19 +258,35 @@ export function Inspector({ onViewReport }: InspectorProps) {
         {sse.error && (
           <Card className="border-red-300">
             <CardContent className="p-4">
-              <div className="flex items-center gap-2 text-red-600">
-                <AlertTriangle className="w-5 h-5" />
-                <p className="text-sm">{sse.error}</p>
+              <div className="flex items-start gap-2 text-red-600">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-medium">Processing Error</p>
+                  <p className="text-xs text-red-500 mt-1">{sse.error}</p>
+                </div>
               </div>
             </CardContent>
           </Card>
         )}
 
         {sse.completed && (
+          <div className="flex justify-center gap-3">
+            <Button onClick={() => onViewReport(sessionId)}>
+              <Eye className="w-4 h-4 mr-1" />
+              View Full Report
+            </Button>
+            <Button variant="outline" onClick={reset}>
+              <RefreshCw className="w-4 h-4 mr-1" />
+              New Inspection
+            </Button>
+          </div>
+        )}
+
+        {sse.error && (
           <div className="flex justify-center">
             <Button variant="outline" onClick={reset}>
               <X className="w-4 h-4 mr-1" />
-              New Inspection
+              Start Over
             </Button>
           </div>
         )}
@@ -399,9 +439,12 @@ export function Inspector({ onViewReport }: InspectorProps) {
       {error && (
         <Card className="border-red-300">
           <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-red-600">
-              <AlertTriangle className="w-5 h-5" />
-              <p className="text-sm">{error}</p>
+            <div className="flex items-start gap-2 text-red-600">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-medium">Upload Error</p>
+                <p className="text-xs text-red-500 mt-1">{error}</p>
+              </div>
             </div>
           </CardContent>
         </Card>

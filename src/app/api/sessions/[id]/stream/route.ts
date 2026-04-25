@@ -110,6 +110,7 @@ export async function POST(
 }
 
 async function processSession(sessionId: string, videoPath: string) {
+  console.log(`[STREAM] Starting processing for session ${sessionId}, video: ${videoPath}`);
   try {
     // Update session status
     await db.session.update({
@@ -123,17 +124,32 @@ async function processSession(sessionId: string, videoPath: string) {
     const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
     const maxFrames = parseInt(process.env.MAX_FRAMES_PER_SESSION || "15");
     const pythonBin = process.env.PYTHON_BIN || "/home/z/.venv/bin/python3";
-    const { stdout } = await execFileAsync(pythonBin, [
-      path.join(process.cwd(), "scripts/video_processor.py"),
+    const scriptPath = path.join(process.cwd(), "scripts/video_processor.py");
+    
+    console.log(`[STREAM] Running: ${pythonBin} ${scriptPath} extract_frames ${videoPath} ${fps} ${maxFrames}`);
+    
+    const { stdout, stderr } = await execFileAsync(pythonBin, [
+      scriptPath,
       "extract_frames",
       videoPath,
       String(fps),
       String(maxFrames),
     ], { timeout: 120000, maxBuffer: 50 * 1024 * 1024 });
 
-    const framesResult = JSON.parse(stdout);
+    if (stderr) {
+      console.log(`[STREAM] Python stderr: ${stderr.slice(0, 500)}`);
+    }
+
+    let framesResult: Record<string, unknown>;
+    try {
+      framesResult = JSON.parse(stdout);
+    } catch (parseErr) {
+      console.error(`[STREAM] Failed to parse Python output: ${stdout.slice(0, 500)}`);
+      throw new Error(`Frame extraction failed: could not parse output`);
+    }
+    
     if (framesResult.error) {
-      throw new Error(framesResult.error);
+      throw new Error(String(framesResult.error));
     }
 
     const frames: Array<{
@@ -225,8 +241,8 @@ async function processSession(sessionId: string, videoPath: string) {
       }
     }
 
-    // Update progress
-    await saveProgress(sessionId, { message: "Generating executive report..." });
+    // Update progress — report generation phase
+    await saveProgress(sessionId, { message: "Generating executive report...", reportPhase: true });
 
     // Aggregate stats
     const damagesByType: Record<string, number> = {};

@@ -40,15 +40,35 @@ export async function GET(
       progress = 100;
     } else if (session.status === "FAILED") {
       progress = -1;
-    } else if (totalFrames > 0) {
-      const analysisProgress = framesProcessed / totalFrames;
-      progress = Math.floor(5 + analysisProgress * 80);
+    } else if (session.status === "PROCESSING") {
+      const isReportPhase = progressInfo.reportPhase === true;
+      if (isReportPhase) {
+        progress = 90;
+      } else if (totalFrames > 0) {
+        const analysisProgress = framesProcessed / totalFrames;
+        progress = Math.floor(5 + analysisProgress * 80);
+      } else {
+        // Frame extraction phase — show at least 3% so user knows it's alive
+        progress = 3;
+      }
+    } else if (session.status === "PENDING") {
+      progress = 0;
     }
 
     // Get aggregate stats from progress info
     const totalDamages = (progressInfo.totalDamages as number) || 0;
     const criticalCount = (progressInfo.criticalCount as number) || 0;
-    const message = (progressInfo.message as string) || "";
+    // Provide a default message based on status if none saved yet
+    let message = (progressInfo.message as string) || "";
+    if (!message && session.status === "PROCESSING") {
+      if (totalFrames > 0) {
+        message = `Analyzing frames (${framesProcessed}/${totalFrames})...`;
+      } else {
+        message = "Extracting frames from video...";
+      }
+    } else if (!message && session.status === "PENDING") {
+      message = "Waiting to start processing...";
+    }
 
     // Get report if completed
     let reportId: string | null = null;
