@@ -4,9 +4,10 @@
 Key constraints:
 - NVIDIA NIM API has a 33MB (33554432 bytes) payload limit
 - Each frame is sent individually with JSON overhead
-- We enforce a HARD limit of 100KB per base64 frame to stay well under the limit
-- Maximum 10 frames per session for safety
-- Maximum resolution 320x180 for extra safety margin
+- We enforce a HARD limit of 50KB per base64 frame
+- Node.js side uses sharp to re-encode as additional safety net
+- Maximum 8 frames per session
+- Maximum resolution 224x224 — the Node.js sharp step will resize further
 """
 
 import cv2
@@ -15,13 +16,14 @@ import json
 import sys
 import os
 
-# VERY conservative limit: 100KB per frame in base64
-# Even with JSON + prompt overhead, a single request will be well under 1MB
-MAX_BASE64_SIZE = 100 * 1024  # 100KB
+# Conservative limit: 50KB per frame in base64
+# Node.js sharp re-encoding provides an additional safety net
+MAX_BASE64_SIZE = 50 * 1024  # 50KB
 
-def compress_frame_to_target(frame, max_size_bytes=MAX_BASE64_SIZE, start_quality=30):
+def compress_frame_to_target(frame, max_size_bytes=MAX_BASE64_SIZE, start_quality=20):
     """Aggressively compress frame until base64 is under max_size_bytes.
-    Iteratively reduces quality and resolution until target is met."""
+    Iteratively reduces quality and resolution until target is met.
+    NEVER truncates — always produces valid base64."""
     quality = start_quality
     while quality >= 5:
         _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
@@ -34,22 +36,19 @@ def compress_frame_to_target(frame, max_size_bytes=MAX_BASE64_SIZE, start_qualit
     h, w = frame.shape[:2]
     if w <= 32 or h <= 32:
         # Image is already tiny, return at absolute lowest quality
+        # This should never exceed 50KB at 32x32
         _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 5])
         b64 = base64.b64encode(buf).decode('utf-8')
-        # Last resort: truncate if still too large (shouldn't happen at 32px)
-        if len(b64) > max_size_bytes:
-            print(f"[WARN] Frame still {len(b64)//1024}KB after max compression, truncating", file=sys.stderr)
-            return b64[:max_size_bytes]
         return b64
     small = cv2.resize(frame, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
-    return compress_frame_to_target(small, max_size_bytes, 30)
+    return compress_frame_to_target(small, max_size_bytes, 20)
 
 
-def extract_frames(video_path, fps=1, max_frames=10, max_width=320, max_height=180):
+def extract_frames(video_path, fps=1, max_frames=8, max_width=224, max_height=224):
     """Extract frames aggressively optimized for NIM API.
-    - Max 10 frames per session
-    - 320x180 resolution max (16:9 safe)
-    - Auto-compress until each frame < 100KB base64
+    - Max 8 frames per session
+    - 224x224 resolution max (Node.js sharp will resize further)
+    - Auto-compress until each frame < 50KB base64
     - This guarantees we NEVER hit NVIDIA's 33MB payload limit"""
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -59,7 +58,7 @@ def extract_frames(video_path, fps=1, max_frames=10, max_width=320, max_height=1
     total_frames_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     duration = total_frames_count / original_fps if original_fps > 0 else 0
     
-    max_frames = min(max_frames, 10)  # Hard cap at 10 frames
+    max_frames = min(max_frames, 8)  # Hard cap at 8 frames
     
     if duration > 0:
         estimated_frames = int(duration * fps)
@@ -93,10 +92,10 @@ def extract_frames(video_path, fps=1, max_frames=10, max_width=320, max_height=1
             frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
         
         # Auto-compress to fit under size limit
-        b64 = compress_frame_to_target(frame, MAX_BASE64_SIZE, 30)
+        b64 = compress_frame_to_target(frame, MAX_BASE64_SIZE, 20)
         b64_size = len(b64)
         
-        # HARD SAFETY CHECK: Skip frame if still too large
+        # HARD SAFETY CHECK: Skip frame if still too large (shouldn't happen)
         if b64_size > MAX_BASE64_SIZE:
             print(f"[SKIP] Frame {idx} still {b64_size//1024}KB after compression, skipping", file=sys.stderr)
             continue
@@ -179,7 +178,7 @@ if __name__ == "__main__":
     
     if command == "extract_frames":
         fps = int(sys.argv[3]) if len(sys.argv) > 3 else 1
-        max_frames = int(sys.argv[4]) if len(sys.argv) > 4 else 10
+        max_frames = int(sys.argv[4]) if len(sys.argv) > 4 else 8
         result = extract_frames(video_path, fps, max_frames)
         print(json.dumps(result))
     elif command == "metadata":

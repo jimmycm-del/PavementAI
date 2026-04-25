@@ -122,7 +122,7 @@ async function processSession(sessionId: string, videoPath: string) {
 
     // Extract frames using Python script
     const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
-    const maxFrames = parseInt(process.env.MAX_FRAMES_PER_SESSION || "15");
+    const maxFrames = Math.min(parseInt(process.env.MAX_FRAMES_PER_SESSION || "8"), 8);
     const pythonBin = process.env.PYTHON_BIN || path.join(process.cwd(), "scripts/run_python.sh");
     const scriptPath = path.join(process.cwd(), "scripts/video_processor.py");
     
