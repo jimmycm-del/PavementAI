@@ -107,7 +107,7 @@ export function useSSESession(sessionId: string | null) {
         const data: ProgressData = await res.json();
 
         setState((prev) => {
-          const newFrameEvents = [...data.recent_frames].reverse();
+          const newFrameEvents = Array.isArray(data.recent_frames) ? [...data.recent_frames].reverse() : [];
           
           return {
             ...prev,

@@ -116,10 +116,20 @@ export async function GET(
       total_damages: totalDamages,
       critical_count: criticalCount,
       report_id: reportId,
-      recent_frames: formattedRecentFrames,
+      recent_frames: Array.isArray(formattedRecentFrames) ? formattedRecentFrames : [],
     });
   } catch (error) {
     console.error("Get progress error:", error);
-    return NextResponse.json({ error: "Failed to fetch progress" }, { status: 500 });
+    return NextResponse.json({
+      status: "ERROR",
+      progress: -1,
+      message: "Failed to fetch progress",
+      frames_processed: 0,
+      total_frames: 0,
+      total_damages: 0,
+      critical_count: 0,
+      report_id: null,
+      recent_frames: [],
+    }, { status: 500 });
   }
 }
