@@ -70,10 +70,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Estimate frames
-    const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "2");
+    const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
+    const maxFrames = parseInt(process.env.MAX_FRAMES_PER_SESSION || "15");
     const estimatedFrames = Math.min(
       Math.floor((metadata.duration_sec as number) * fps),
-      60
+      maxFrames
     );
 
     // Save session to DB

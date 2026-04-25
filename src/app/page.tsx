@@ -116,7 +116,7 @@ export default function PavementInspectorPage() {
               PavementAI — Sistema de Inspección de Pavimento con IA
             </p>
             <p>
-              Powered by NVIDIA NIM · Llama-4-Scout (VLM) · Llama-3.3-70b
+              Powered by NVIDIA NIM · Llama-3.2-11b-Vision (VLM) · Llama-3.3-70b
               (LLM)
             </p>
           </div>

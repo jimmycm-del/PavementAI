@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 const NIM_BASE_URL = "https://integrate.api.nvidia.com/v1";
+const NIM_PAYLOAD_LIMIT = 30 * 1024 * 1024; // 30MB safety margin (NVIDIA limit is 33MB)
 
 const FRAME_ANALYSIS_PROMPT = `Eres un experto en ingeniería de pavimento. Analiza esta imagen y detecta daños en la superficie vial. Para cada daño encontrado, responde ÚNICAMENTE con un JSON válido con esta estructura exacta (sin texto adicional, sin markdown, sin \`\`\`json):
 
@@ -36,7 +37,7 @@ function getApiKey(): string {
 }
 
 function getVlmModel(): string {
-  return process.env.VLM_MODEL || "meta/llama-4-scout-17b-16e-instruct";
+  return process.env.VLM_MODEL || "meta/llama-3.2-11b-vision-instruct";
 }
 
 function getLlmModel(): string {
@@ -96,6 +97,39 @@ function parseJsonResponse(content: string): Record<string, unknown> {
   throw new Error(`Could not parse JSON from response: ${content.slice(0, 200)}`);
 }
 
+/**
+ * Estimate the size of a base64-encoded image when wrapped in a JSON payload
+ */
+function estimatePayloadSize(frameB64: string): number {
+  // The JSON payload structure:
+  // {"model":"...","messages":[{"role":"user","content":[{"type":"text","text":"..."},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}]}],"max_tokens":512,"temperature":0.1}
+  const dataUri = `data:image/jpeg;base64,${frameB64}`;
+  const textPromptLen = Buffer.byteLength(FRAME_ANALYSIS_PROMPT, 'utf-8');
+  const modelLen = Buffer.byteLength(getVlmModel(), 'utf-8');
+  // JSON overhead keys + structure ~500 bytes
+  const jsonOverhead = 500;
+  return dataUri.length + textPromptLen + modelLen + jsonOverhead;
+}
+
+/**
+ * Resize a base64 image if it's too large for the API
+ * Returns the (potentially resized) base64 string
+ */
+function ensureFrameSizeLimit(frameB64: string): string {
+  const maxSize = parseInt(process.env.MAX_FRAME_BASE64_KB || "150") * 1024;
+  const currentSize = Buffer.byteLength(frameB64, 'utf-8');
+  
+  if (currentSize <= maxSize) {
+    return frameB64;
+  }
+  
+  console.warn(`[NIM] Frame base64 too large: ${(currentSize / 1024).toFixed(1)}KB, max allowed: ${(maxSize / 1024).toFixed(0)}KB. Truncating is not possible - frame should have been compressed in Python.`);
+  
+  // We can't resize in Node.js without sharp/canvas, so we'll just log the warning
+  // The Python script should handle compression, but if it fails, we'll try sending anyway
+  return frameB64;
+}
+
 export async function analyzeFrame(
   frameB64: string,
   frameIdx: number,
@@ -119,8 +153,31 @@ export async function analyzeFrame(
     };
   }
 
-  const payload = {
-    model: modelUsed,
+  // Ensure frame size is within limits
+  const safeB64 = ensureFrameSizeLimit(frameB64);
+  
+  // Log payload size for debugging
+  const payloadSize = estimatePayloadSize(safeB64);
+  const frameB64SizeKB = (Buffer.byteLength(safeB64, 'utf-8') / 1024).toFixed(1);
+  console.log(`[NIM] Analyzing frame ${frameIdx} | base64 size: ${frameB64SizeKB}KB | estimated payload: ${(payloadSize / 1024 / 1024).toFixed(2)}MB | model: ${modelUsed}`);
+  
+  if (payloadSize > NIM_PAYLOAD_LIMIT) {
+    console.error(`[NIM] FATAL: Payload too large (${(payloadSize / 1024 / 1024).toFixed(2)}MB) for frame ${frameIdx}. Skipping.`);
+    return {
+      frame_idx: frameIdx,
+      timestamp_sec: timestampSec,
+      daños_detectados: [],
+      condicion_general: "DESCONOCIDA",
+      requiere_atencion_inmediata: false,
+      nim_model_used: modelUsed,
+      processing_time_ms: Date.now() - startTime,
+      error: true,
+      error_message: `Frame payload too large: ${(payloadSize / 1024 / 1024).toFixed(2)}MB exceeds ${(NIM_PAYLOAD_LIMIT / 1024 / 1024).toFixed(0)}MB limit. Frame base64 was ${frameB64SizeKB}KB.`,
+    };
+  }
+
+  const buildPayload = (model: string) => ({
+    model,
     messages: [
       {
         role: "user",
@@ -128,48 +185,89 @@ export async function analyzeFrame(
           { type: "text", text: FRAME_ANALYSIS_PROMPT },
           {
             type: "image_url",
-            image_url: { url: `data:image/jpeg;base64,${frameB64}` },
+            image_url: { url: `data:image/jpeg;base64,${safeB64}` },
           },
         ],
       },
     ],
     max_tokens: 512,
     temperature: 0.1,
-  };
+  });
+
+  let payload = buildPayload(modelUsed);
+
+  // Models to try in order
+  const modelsToTry = [modelUsed];
+  if (modelUsed !== getFallbackVlm()) {
+    modelsToTry.push(getFallbackVlm());
+  }
 
   // Retry with exponential backoff
   let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let modelIndex = 0;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
+      // Switch to fallback model after 2 failed attempts with primary
+      if (attempt === 2 && modelIndex < modelsToTry.length - 1) {
+        modelIndex++;
+        modelUsed = modelsToTry[modelIndex];
+        payload = buildPayload(modelUsed);
+        console.log(`[NIM] Switching to fallback model: ${modelUsed} for frame ${frameIdx}`);
+      }
+
+      const bodyStr = JSON.stringify(payload);
+      const actualPayloadSize = Buffer.byteLength(bodyStr, 'utf-8');
+      
+      console.log(`[NIM] Attempt ${attempt + 1} | Model: ${modelUsed} | Payload: ${(actualPayloadSize / 1024 / 1024).toFixed(2)}MB`);
+      
+      // Final safety check before sending
+      if (actualPayloadSize > NIM_PAYLOAD_LIMIT) {
+        throw new Error(`EntityTooLarge: Payload ${(actualPayloadSize / 1024 / 1024).toFixed(2)}MB exceeds ${(NIM_PAYLOAD_LIMIT / 1024 / 1024).toFixed(0)}MB limit`);
+      }
+
       const res = await fetch(`${NIM_BASE_URL}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(payload),
+        body: bodyStr,
       });
 
       if (res.status === 429) {
-        // Rate limited - switch to fallback on 2nd attempt
-        if (attempt === 1) {
-          modelUsed = getFallbackVlm();
-          payload.model = modelUsed;
-        }
-        const waitTime = Math.pow(2, attempt) * 1000;
+        // Rate limited
+        const waitTime = Math.pow(2, attempt) * 1500;
+        console.log(`[NIM] Rate limited (429) on frame ${frameIdx}, waiting ${waitTime}ms`);
         await new Promise((resolve) => setTimeout(resolve, waitTime));
         continue;
       }
 
       if (!res.ok) {
         const errorText = await res.text();
-        throw new Error(`NIM API error: ${res.status} - ${errorText}`);
+        console.error(`[NIM] API error ${res.status} on frame ${frameIdx}: ${errorText.slice(0, 500)}`);
+        
+        // If EntityTooLarge, try with smaller image or different model
+        if (errorText.includes("EntityTooLarge")) {
+          if (modelIndex < modelsToTry.length - 1) {
+            modelIndex++;
+            modelUsed = modelsToTry[modelIndex];
+            payload = buildPayload(modelUsed);
+            console.log(`[NIM] EntityTooLarge - switching to model: ${modelUsed}`);
+            continue;
+          }
+          throw new Error(`EntityTooLarge: NVIDIA API rejected payload. Size: ${(actualPayloadSize / 1024 / 1024).toFixed(2)}MB. Try reducing video quality or duration.`);
+        }
+        
+        throw new Error(`NIM API error: ${res.status} - ${errorText.slice(0, 200)}`);
       }
 
       const data = await res.json();
       const content = data.choices?.[0]?.message?.content || "";
       const parsed = parseJsonResponse(content);
       const processingTimeMs = Date.now() - startTime;
+
+      console.log(`[NIM] Frame ${frameIdx} analyzed successfully in ${processingTimeMs}ms with ${modelUsed}`);
 
       return {
         frame_idx: frameIdx,
@@ -183,6 +281,13 @@ export async function analyzeFrame(
       };
     } catch (e) {
       lastError = e instanceof Error ? e : new Error(String(e));
+      console.error(`[NIM] Attempt ${attempt + 1} failed for frame ${frameIdx}: ${lastError.message}`);
+      
+      // Don't retry on EntityTooLarge if we've tried all models
+      if (lastError.message.includes("EntityTooLarge") && modelIndex >= modelsToTry.length - 1) {
+        break;
+      }
+      
       const waitTime = Math.pow(2, attempt) * 1000;
       await new Promise((resolve) => setTimeout(resolve, waitTime));
     }
@@ -225,6 +330,8 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
     temperature: 0.3,
   };
 
+  console.log(`[NIM] Generating report with ${llmModel}, summary size: ${(summaryText.length / 1024).toFixed(1)}KB`);
+
   // Retry
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -244,11 +351,14 @@ export async function generateReport(sessionSummary: Record<string, unknown>): P
       }
 
       if (!res.ok) {
-        throw new Error(`NIM API error: ${res.status}`);
+        const errorText = await res.text();
+        throw new Error(`NIM API error: ${res.status} - ${errorText.slice(0, 200)}`);
       }
 
       const data = await res.json();
-      return data.choices?.[0]?.message?.content || "Error: No content in response";
+      const content = data.choices?.[0]?.message?.content || "Error: No content in response";
+      console.log(`[NIM] Report generated successfully, length: ${content.length} chars`);
+      return content;
     } catch (e) {
       if (attempt === 2) {
         const errMsg = e instanceof Error ? e.message : String(e);

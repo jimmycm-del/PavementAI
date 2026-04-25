@@ -377,11 +377,11 @@ export function Inspector({ onViewReport }: InspectorProps) {
                 <div className="text-xs text-muted-foreground space-y-1">
                   <p>
                     <strong>Proceso:</strong> El video será procesado por el
-                    modelo VLM (Llama-4-Scout) de NVIDIA NIM para detectar daños
+                    modelo VLM (Llama-3.2-11b-Vision) de NVIDIA NIM para detectar daños
                     en el pavimento frame por frame.
                   </p>
                   <p>
-                    <strong>Tiempo estimado:</strong> ~2-5 minutos para un video
+                    <strong>Tiempo estimado:</strong> ~1-3 minutos para un video
                     de 30 segundos (depende de la carga de la API).
                   </p>
                   <p>

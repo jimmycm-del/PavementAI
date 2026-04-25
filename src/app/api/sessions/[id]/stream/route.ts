@@ -47,13 +47,15 @@ export async function GET(
         send({ type: "status", message: "Extrayendo frames del video...", progress: 0 });
 
         // Extract frames using Python script
-        const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "2");
+        const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
+        const maxFrames = parseInt(process.env.MAX_FRAMES_PER_SESSION || "15");
         const { stdout } = await execFileAsync("python3", [
           path.join(process.cwd(), "scripts/video_processor.py"),
           "extract_frames",
           session.videoPath,
           String(fps),
-        ], { timeout: 120000, maxBuffer: 100 * 1024 * 1024 });
+          String(maxFrames),
+        ], { timeout: 120000, maxBuffer: 50 * 1024 * 1024 });
 
         const framesResult = JSON.parse(stdout);
         if (framesResult.error) {
@@ -65,7 +67,14 @@ export async function GET(
           base64_jpg: string;
           frame_idx: number;
           thumbnail_b64: string;
+          size_kb: number;
         }> = framesResult.frames;
+
+        console.log(`[STREAM] Extracted ${frames.length} frames, total: ${framesResult.total_size_mb}MB`);
+        // Log individual frame sizes
+        frames.forEach((f, i) => {
+          console.log(`[STREAM] Frame ${i}: ${f.size_kb}KB base64`);
+        });
 
         const totalFrames = frames.length;
 

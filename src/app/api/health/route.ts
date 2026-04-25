@@ -21,7 +21,7 @@ export async function GET() {
   return NextResponse.json({
     status: nimReachable ? "healthy" : "degraded",
     nim_api_reachable: nimReachable,
-    model_vlm: process.env.VLM_MODEL || "meta/llama-4-scout-17b-16e-instruct",
+    model_vlm: process.env.VLM_MODEL || "meta/llama-3.2-11b-vision-instruct",
     model_llm: process.env.LLM_MODEL || "meta/llama-3.3-70b-instruct",
     api_key_configured: !!apiKey,
   });
