@@ -48,7 +48,8 @@ export async function POST(request: NextRequest) {
     // Get video metadata using Python script
     let metadata: Record<string, unknown> = {};
     try {
-      const { stdout } = await execFileAsync("python3", [
+      const pythonBin = process.env.PYTHON_BIN || "/home/z/.venv/bin/python3";
+      const { stdout } = await execFileAsync(pythonBin, [
         path.join(process.cwd(), "scripts/video_processor.py"),
         "metadata",
         videoPath,

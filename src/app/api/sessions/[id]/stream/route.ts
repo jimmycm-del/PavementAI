@@ -93,7 +93,8 @@ export async function GET(
         // Extract frames using Python script
         const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
         const maxFrames = parseInt(process.env.MAX_FRAMES_PER_SESSION || "15");
-        const { stdout } = await execFileAsync("python3", [
+        const pythonBin = process.env.PYTHON_BIN || "/home/z/.venv/bin/python3";
+        const { stdout } = await execFileAsync(pythonBin, [
           path.join(process.cwd(), "scripts/video_processor.py"),
           "extract_frames",
           session.videoPath,
