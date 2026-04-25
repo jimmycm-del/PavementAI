@@ -1,26 +1,48 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { SSEEvent, getSSEUrl } from "@/lib/pavement-api";
 
-interface SSESessionState {
-  connected: boolean;
+interface ProgressData {
+  status: string;
+  progress: number;
+  message: string;
+  frames_processed: number;
+  total_frames: number;
+  total_damages: number;
+  critical_count: number;
+  recent_frames: Array<{
+    frame_idx: number;
+    timestamp: number;
+    detections: Array<{
+      type: string;
+      severity: string;
+      confidence: number;
+      affected_area_pct: number;
+      description: string;
+    }>;
+    condition_general: string;
+    requires_immediate_attention: boolean;
+    error: boolean;
+  }>;
+  report_id: string | null;
+}
+
+interface PollingSessionState {
   progress: number;
   statusMessage: string;
   framesProcessed: number;
   totalFrames: number;
   totalDamages: number;
   criticalCount: number;
-  frameEvents: SSEEvent[];
+  frameEvents: ProgressData["recent_frames"];
   completed: boolean;
   reportId: string | null;
-  summary: SSEEvent["summary"] | null;
   error: string | null;
+  processing: boolean;
 }
 
 export function useSSESession(sessionId: string | null) {
-  const [state, setState] = useState<SSESessionState>({
-    connected: false,
+  const [state, setState] = useState<PollingSessionState>({
     progress: 0,
     statusMessage: "",
     framesProcessed: 0,
@@ -30,101 +52,89 @@ export function useSSESession(sessionId: string | null) {
     frameEvents: [],
     completed: false,
     reportId: null,
-    summary: null,
     error: null,
+    processing: false,
   });
 
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const processingStartedRef = useRef(false);
 
-  const disconnect = useCallback(() => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
+  const stopPolling = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
-    setState((prev) => ({ ...prev, connected: false }));
   }, []);
 
+  // Poll the progress endpoint
   useEffect(() => {
     if (!sessionId) return;
 
-    const url = getSSEUrl(sessionId);
-    const es = new EventSource(url);
-    eventSourceRef.current = es;
+    // Start processing by calling the stream endpoint
+    if (!processingStartedRef.current) {
+      processingStartedRef.current = true;
+      fetch(`/api/sessions/${sessionId}/stream`, { method: "POST" })
+        .then((res) => res.json())
+        .then((data) => {
+          console.log("[POLL] Processing started:", data);
+          setState((prev) => ({ ...prev, processing: true }));
+        })
+        .catch((e) => {
+          console.error("[POLL] Failed to start processing:", e);
+          // Try GET as fallback
+          fetch(`/api/sessions/${sessionId}/stream`)
+            .then((res) => res.json())
+            .catch(() => {});
+          setState((prev) => ({ ...prev, processing: true }));
+        });
+    }
 
-    es.onopen = () => {
-      setState((prev) => ({ ...prev, connected: true, error: null }));
-    };
-
-    es.onmessage = (event) => {
+    // Poll every 2 seconds
+    const poll = async () => {
       try {
-        const data: SSEEvent = JSON.parse(event.data);
+        const res = await fetch(`/api/sessions/${sessionId}/progress`);
+        if (!res.ok) return;
 
-        switch (data.type) {
-          case "status":
-            setState((prev) => ({
-              ...prev,
-              progress: data.progress ?? prev.progress,
-              statusMessage: data.message ?? "",
-            }));
-            break;
+        const data: ProgressData = await res.json();
 
-          case "frame":
-            setState((prev) => ({
-              ...prev,
-              progress: data.progress ?? prev.progress,
-              framesProcessed: data.frames_processed ?? prev.framesProcessed,
-              totalFrames: data.total_frames ?? prev.totalFrames,
-              totalDamages: data.total_damages ?? prev.totalDamages,
-              criticalCount: data.critical_count ?? prev.criticalCount,
-              frameEvents: [...prev.frameEvents, data].slice(-50),
-            }));
-            break;
+        setState((prev) => {
+          const newFrameEvents = [...data.recent_frames].reverse();
+          
+          return {
+            ...prev,
+            progress: data.progress,
+            statusMessage: data.message,
+            framesProcessed: data.frames_processed,
+            totalFrames: data.total_frames,
+            totalDamages: data.total_damages,
+            criticalCount: data.critical_count,
+            frameEvents: newFrameEvents,
+            completed: data.status === "COMPLETED",
+            reportId: data.report_id,
+            error: data.status === "FAILED" ? data.message : null,
+            processing: data.status === "PROCESSING",
+          };
+        });
 
-          case "frame_error":
-            setState((prev) => ({
-              ...prev,
-              progress: data.progress ?? prev.progress,
-              framesProcessed: prev.framesProcessed + 1,
-              frameEvents: [...prev.frameEvents, data].slice(-50),
-            }));
-            break;
-
-          case "complete":
-            setState((prev) => ({
-              ...prev,
-              progress: 100,
-              completed: true,
-              reportId: data.report_id ?? null,
-              summary: data.summary ?? null,
-            }));
-            es.close();
-            eventSourceRef.current = null;
-            break;
-
-          case "error":
-            setState((prev) => ({
-              ...prev,
-              error: data.message ?? "Unknown error",
-            }));
-            es.close();
-            eventSourceRef.current = null;
-            break;
+        // Stop polling when done
+        if (data.status === "COMPLETED" || data.status === "FAILED") {
+          stopPolling();
         }
       } catch (e) {
-        console.error("Failed to parse SSE event:", e);
+        console.error("[POLL] Error fetching progress:", e);
       }
     };
 
-    es.onerror = () => {
-      setState((prev) => ({ ...prev, connected: false }));
-      // Don't close on error - let EventSource auto-reconnect
-    };
+    // Initial poll
+    poll();
+
+    // Start polling interval
+    intervalRef.current = setInterval(poll, 2000);
 
     return () => {
-      es.close();
-      eventSourceRef.current = null;
+      stopPolling();
     };
-  }, [sessionId]);
+  }, [sessionId, stopPolling]);
 
-  return { ...state, disconnect };
+  return { ...state, disconnect: stopPolling };
 }

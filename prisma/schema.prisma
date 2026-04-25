@@ -17,6 +17,7 @@ model Session {
   fpsOriginal   Float?   @map("fps_original")
   resolution    String?
   fileSizeMb    Float?   @map("file_size_mb")
+  progressInfo  String?  @default("{}") @map("progress_info")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
