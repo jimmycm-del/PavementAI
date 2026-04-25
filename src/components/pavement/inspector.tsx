@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import { uploadVideo, SessionCreateResponse } from "@/lib/pavement-api";
+import { uploadFrames, SessionCreateResponse } from "@/lib/pavement-api";
+import { extractFrames, ExtractionProgress } from "@/lib/frame-extractor";
 import { useSSESession } from "@/hooks/useSSESession";
 import {
   Card,
@@ -26,6 +27,7 @@ import {
   Zap,
   Eye,
   RefreshCw,
+  Camera,
 } from "lucide-react";
 
 interface InspectorProps {
@@ -42,6 +44,13 @@ export function Inspector({ onViewReport }: InspectorProps) {
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Client-side extraction state
+  const [extractionPhase, setExtractionPhase] = useState<
+    "idle" | "extracting" | "uploading" | "done"
+  >("idle");
+  const [extractionProgress, setExtractionProgress] = useState(0);
+  const [extractionMessage, setExtractionMessage] = useState("");
+
   const sse = useSSESession(analyzing ? sessionId : null);
 
   const handleFileSelect = useCallback(
@@ -51,12 +60,14 @@ export function Inspector({ onViewReport }: InspectorProps) {
         "video/quicktime",
         "video/x-msvideo",
         "video/avi",
+        "video/webm",
+        "video/x-matroska",
       ];
-      const validExts = [".mp4", ".mov", ".avi"];
+      const validExts = [".mp4", ".mov", ".avi", ".mkv", ".webm"];
       const ext = `.${selectedFile.name.split(".").pop()?.toLowerCase()}`;
 
       if (!validTypes.includes(selectedFile.type) && !validExts.includes(ext)) {
-        setError("Unsupported format. Use .mp4, .mov or .avi");
+        setError("Unsupported format. Use .mp4, .mov, .avi, .mkv or .webm");
         return;
       }
 
@@ -67,6 +78,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
 
       setFile(selectedFile);
       setError(null);
+      setExtractionPhase("idle");
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(URL.createObjectURL(selectedFile));
     },
@@ -88,15 +100,50 @@ export function Inspector({ onViewReport }: InspectorProps) {
 
     setUploading(true);
     setError(null);
+    setExtractionPhase("extracting");
+    setExtractionProgress(0);
+    setExtractionMessage("Loading video for frame extraction...");
 
     try {
-      const result: SessionCreateResponse = await uploadVideo(file);
-      console.log("[INSPECTOR] Upload complete, session:", result.session_id);
+      // ──────────────────────────────────────────────────
+      // Step 1: Extract frames CLIENT-SIDE using HTML5 Video + Canvas
+      // This avoids uploading the full video (162MB → ~6KB of frames)
+      // ──────────────────────────────────────────────────
+      const maxFrames = parseInt(process.env.NEXT_PUBLIC_MAX_FRAMES || "6");
+
+      const { frames, metadata } = await extractFrames(file, maxFrames, (progress: ExtractionProgress) => {
+        setExtractionProgress(progress.percent);
+        setExtractionMessage(progress.message);
+      });
+
+      console.log(
+        `[INSPECTOR] Extracted ${frames.length} frames from video (${metadata.durationSec.toFixed(1)}s, ${metadata.resolution})`
+      );
+
+      setExtractionPhase("uploading");
+      setExtractionMessage(`Uploading ${frames.length} frames to server...`);
+      setExtractionProgress(50);
+
+      // ──────────────────────────────────────────────────
+      // Step 2: Upload only the tiny frames (~6KB total)
+      // ──────────────────────────────────────────────────
+      const result: SessionCreateResponse = await uploadFrames(
+        frames,
+        metadata,
+        file.name,
+        file.size / (1024 * 1024)
+      );
+
+      console.log("[INSPECTOR] Frames upload complete, session:", result.session_id);
+
+      setExtractionPhase("done");
+      setExtractionMessage("Frames uploaded. Starting AI analysis...");
+      setExtractionProgress(100);
       setSessionId(result.session_id);
       setUploading(false);
       setAnalyzing(true);
     } catch (err) {
-      let errMsg = "Failed to upload video. Please try again.";
+      let errMsg = "Failed to process video. Please try again.";
       if (err instanceof Error) {
         errMsg = err.message;
       } else if (typeof err === "string") {
@@ -111,9 +158,10 @@ export function Inspector({ onViewReport }: InspectorProps) {
         // Not JSON, use the raw message
       }
 
-      console.error("[INSPECTOR] Upload failed:", errMsg);
+      console.error("[INSPECTOR] Processing failed:", errMsg);
       setError(errMsg);
       setUploading(false);
+      setExtractionPhase("idle");
     }
   };
 
@@ -125,6 +173,9 @@ export function Inspector({ onViewReport }: InspectorProps) {
     setUploading(false);
     setAnalyzing(false);
     setError(null);
+    setExtractionPhase("idle");
+    setExtractionProgress(0);
+    setExtractionMessage("");
   };
 
   // Determine the phase label for the progress display
@@ -132,7 +183,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
     if (sse.completed) return "Analysis Complete";
     if (sse.error) return "Processing Error";
     if (sse.statusMessage) return sse.statusMessage;
-    if (sse.progress <= 3) return "Extracting frames from video...";
+    if (sse.progress <= 3) return "Loading frames for AI analysis...";
     if (sse.progress >= 90) return "Generating executive report...";
     if (sse.progress > 3) return "Analyzing frames with AI...";
     return "Processing...";
@@ -310,7 +361,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
           New Pavement Inspection
         </h1>
         <p className="text-sm text-muted-foreground">
-          Upload a video for AI analysis — NVIDIA NIM VLM
+          Upload a video for AI analysis — frames are extracted in your browser
         </p>
       </div>
 
@@ -341,7 +392,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
             <div className="flex items-center gap-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <FileVideo className="w-3 h-3" />
-                .mp4, .mov, .avi
+                .mp4, .mov, .avi, .webm
               </span>
               <span className="flex items-center gap-1">
                 <Clock className="w-3 h-3" />
@@ -355,7 +406,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".mp4,.mov,.avi"
+              accept=".mp4,.mov,.avi,.mkv,.webm"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -384,6 +435,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
                   size="sm"
                   onClick={reset}
                   className="flex-shrink-0"
+                  disabled={uploading}
                 >
                   <X className="w-4 h-4" />
                 </Button>
@@ -403,16 +455,30 @@ export function Inspector({ onViewReport }: InspectorProps) {
                   {uploading ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-1 animate-spin" />
-                      Uploading {(file.size / (1024 * 1024)).toFixed(0)}MB...
+                      {extractionPhase === "extracting"
+                        ? `Extracting... ${extractionProgress}%`
+                        : extractionPhase === "uploading"
+                        ? "Uploading frames..."
+                        : "Processing..."}
                     </>
                   ) : (
                     <>
-                      <Play className="w-4 h-4 mr-1" />
-                      Start AI Analysis
+                      <Camera className="w-4 h-4 mr-1" />
+                      Extract &amp; Analyze
                     </>
                   )}
                 </Button>
               </div>
+
+              {/* Extraction progress bar */}
+              {uploading && (
+                <div className="mt-3 space-y-1">
+                  <Progress value={extractionProgress} className="h-1.5" />
+                  <p className="text-xs text-muted-foreground text-center">
+                    {extractionMessage}
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -420,16 +486,17 @@ export function Inspector({ onViewReport }: InspectorProps) {
           <Card className="border-dashed">
             <CardContent className="p-4">
               <div className="flex items-start gap-3">
-                <Video className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
+                <Camera className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
                 <div className="text-xs text-muted-foreground space-y-1">
                   <p>
-                    <strong>Process:</strong> The video will be processed by the
-                    NVIDIA NIM VLM model (Llama-3.2-11b-Vision) to detect pavement
-                    damages frame by frame.
+                    <strong>How it works:</strong> Frames are extracted directly in your
+                    browser — the video never leaves your device. Only tiny frame
+                    images (~1-2KB each) are uploaded for AI analysis.
                   </p>
                   <p>
-                    <strong>Estimated time:</strong> ~1-3 minutes for a 30-second
-                    video (depends on API load).
+                    <strong>Privacy:</strong> Your video stays local. Only extracted
+                    frames (224×224 JPEG) are sent to the server for NVIDIA NIM VLM
+                    analysis (Llama-3.2-11b-Vision).
                   </p>
                   <p>
                     <strong>Result:</strong> Upon completion, an executive report
@@ -450,7 +517,7 @@ export function Inspector({ onViewReport }: InspectorProps) {
             <div className="flex items-start gap-2 text-red-600">
               <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-medium">Upload Error</p>
+                <p className="text-sm font-medium">Processing Error</p>
                 <p className="text-xs text-red-500 mt-1">{error}</p>
               </div>
             </div>

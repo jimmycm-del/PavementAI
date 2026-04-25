@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { writeFile, mkdir, rename } from "fs/promises";
+import { writeFile, mkdir, readFile } from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 
@@ -91,11 +91,132 @@ function parseMultipart(body: Uint8Array, boundary: string): Map<string, { name:
 export async function POST(request: NextRequest) {
   try {
     const contentType = request.headers.get("content-type") || "";
+
+    // ──────────────────────────────────────────────────
+    // PATH A: Pre-extracted frames upload (NEW — preferred)
+    // Client-side extraction sends frames + metadata, no full video.
+    // Payload is typically ~6-12KB instead of hundreds of MB.
+    // ──────────────────────────────────────────────────
+    if (contentType.includes("multipart/form-data")) {
+      try {
+        const formData = await request.formData();
+        const metadataStr = formData.get("metadata") as string | null;
+
+        if (metadataStr) {
+          // This is a frames upload from client-side extraction
+          console.log("[SESSION] Received pre-extracted frames upload");
+          const metadata = JSON.parse(metadataStr);
+
+          const sessionId = uuidv4();
+          const sessionDir = path.join(UPLOAD_DIR, sessionId, "frames");
+          await mkdir(sessionDir, { recursive: true });
+
+          // Save each frame to disk
+          const frameEntries: Array<{
+            frameIdx: number;
+            timestampSec: number;
+            framePath: string;
+            thumbB64: string;
+            sizeBytes: number;
+          }> = [];
+
+          let frameIdx = 0;
+          while (true) {
+            const frameBlob = formData.get(`frame_${frameIdx}`) as Blob | null;
+            const frameMetaStr = formData.get(`frame_meta_${frameIdx}`) as string | null;
+
+            if (!frameBlob || !frameMetaStr) break;
+
+            const frameMeta = JSON.parse(frameMetaStr);
+            const framePath = path.join(sessionDir, `frame_${frameIdx}.jpg`);
+
+            // Save frame JPEG to disk
+            const frameBuffer = Buffer.from(await frameBlob.arrayBuffer());
+            await writeFile(framePath, frameBuffer);
+
+            // Generate a tiny thumbnail as base64 (for DB display)
+            // The frame itself IS the thumbnail since it's only 224x224
+            const thumbB64 = frameBuffer.toString("base64");
+
+            frameEntries.push({
+              frameIdx: frameMeta.frame_idx,
+              timestampSec: frameMeta.timestamp_sec,
+              framePath,
+              thumbB64,
+              sizeBytes: frameMeta.size_bytes || frameBuffer.length,
+            });
+
+            console.log(`[SESSION] Saved frame ${frameIdx}: ${framePath} (${frameBuffer.length}B)`);
+            frameIdx++;
+          }
+
+          if (frameEntries.length === 0) {
+            return NextResponse.json(
+              { error: "No frames received. Please try again." },
+              { status: 400 }
+            );
+          }
+
+          // Create a marker file to indicate frames were pre-extracted
+          await writeFile(
+            path.join(UPLOAD_DIR, sessionId, "frames_extracted.json"),
+            JSON.stringify({
+              frames: frameEntries.map((f) => ({
+                frame_idx: f.frameIdx,
+                timestamp: f.timestampSec,
+                frame_path: f.framePath,
+                thumb_b64: "", // Don't store in marker file — too large
+                file_size_bytes: f.sizeBytes,
+              })),
+              extracted_at: new Date().toISOString(),
+              source: "client-side",
+            })
+          );
+
+          // Save session to DB — mark as PENDING with pre-extracted frames
+          await db.session.create({
+            data: {
+              id: sessionId,
+              videoFilename: metadata.video_filename || "video.mp4",
+              videoPath: path.join(UPLOAD_DIR, sessionId, "video.mp4"), // Placeholder path — video not uploaded
+              durationSec: metadata.duration_sec || 0,
+              fpsOriginal: metadata.fps || 1,
+              resolution: metadata.resolution || "unknown",
+              fileSizeMb: metadata.file_size_mb || 0,
+              status: "PENDING",
+              totalFrames: frameEntries.length,
+              progressInfo: JSON.stringify({
+                pre_extracted: true,
+                frame_count: frameEntries.length,
+              }),
+            },
+          });
+
+          console.log(
+            `[SESSION] Created session ${sessionId} with ${frameEntries.length} pre-extracted frames`
+          );
+
+          return NextResponse.json({
+            session_id: sessionId,
+            total_frames_estimate: frameEntries.length,
+          });
+        }
+      } catch (formErr) {
+        console.error("[SESSION] FormData parse error:", formErr instanceof Error ? formErr.message : String(formErr));
+        // Fall through to legacy video upload path
+      }
+    }
+
+    // ──────────────────────────────────────────────────
+    // PATH B: Legacy full video upload (FALLBACK)
+    // Uploads the entire video file, then extracts frames server-side.
+    // This may fail for large videos due to gateway body size limits.
+    // ──────────────────────────────────────────────────
+    console.log(`[SESSION] Receiving video upload, content-type: ${contentType}`);
     let videoFile: File | null = null;
     let videoFileName = "upload.mp4";
 
     // Read the raw body — use arrayBuffer for large files
-    console.log(`[SESSION] Receiving upload, content-type: ${contentType}`);
     let rawBody: ArrayBuffer;
     try {
       rawBody = await request.arrayBuffer();

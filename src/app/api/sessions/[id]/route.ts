@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { rm } from "fs/promises";
+import path from "path";
 
 export async function GET(
   request: NextRequest,
@@ -44,9 +45,10 @@ export async function DELETE(
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
-    // Delete video files
+    // Delete session directory (video + frames + marker files)
     try {
-      await rm(session.videoPath, { recursive: true, force: true });
+      const sessionDir = path.dirname(session.videoPath);
+      await rm(sessionDir, { recursive: true, force: true });
     } catch {
       // Ignore file deletion errors
     }

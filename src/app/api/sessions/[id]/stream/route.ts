@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { analyzeFrame, generateReport } from "@/lib/nim-client";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { readFile } from "fs/promises";
+import { readFile, stat } from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 
@@ -111,7 +111,7 @@ export async function POST(
 }
 
 async function processSession(sessionId: string, videoPath: string) {
-  console.log(`[STREAM] Starting processing for session ${sessionId}, video: ${videoPath}`);
+  console.log(`[STREAM] Starting processing for session ${sessionId}`);
   try {
     // Update session status
     await db.session.update({
@@ -119,58 +119,97 @@ async function processSession(sessionId: string, videoPath: string) {
       data: { status: "PROCESSING" },
     });
 
-    await saveProgress(sessionId, { message: "Extracting frames from video..." });
+    await saveProgress(sessionId, { message: "Loading frames for analysis..." });
 
-    // Extract frames using Python script — NOW saves frames to disk
-    const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
-    const maxFrames = Math.min(parseInt(process.env.MAX_FRAMES_PER_SESSION || "6"), 6);
-    const pythonBin = process.env.PYTHON_BIN || path.join(process.cwd(), "scripts/run_python.sh");
-    const scriptPath = path.join(process.cwd(), "scripts/video_processor.py");
-
-    // Output directory is the same as where the video is stored
+    // ──────────────────────────────────────────────────
+    // Check if frames were pre-extracted (client-side)
+    // ──────────────────────────────────────────────────
     const sessionDir = path.dirname(videoPath);
-
-    console.log(`[STREAM] Running: ${pythonBin} ${scriptPath} extract_frames ${videoPath} ${sessionDir} ${fps} ${maxFrames}`);
-
-    const { stdout, stderr } = await execFileAsync(pythonBin, [
-      scriptPath,
-      "extract_frames",
-      videoPath,
-      sessionDir,
-      String(fps),
-      String(maxFrames),
-    ], { timeout: 180000, maxBuffer: 10 * 1024 * 1024 }); // Reduced maxBuffer since no base64 in stdout
-
-    if (stderr) {
-      console.log(`[STREAM] Python stderr: ${stderr.slice(0, 500)}`);
-    }
-
-    let framesResult: Record<string, unknown>;
-    try {
-      framesResult = JSON.parse(stdout);
-    } catch (parseErr) {
-      console.error(`[STREAM] Failed to parse Python output: ${stdout.slice(0, 500)}`);
-      throw new Error(`Frame extraction failed: could not parse output`);
-    }
-
-    if (framesResult.error) {
-      throw new Error(String(framesResult.error));
-    }
-
-    const frames: Array<{
+    const framesExtractedMarker = path.join(sessionDir, "frames_extracted.json");
+    
+    let frames: Array<{
       timestamp: number;
       frame_idx: number;
       frame_path: string;
-      thumb_path: string;
       thumb_b64: string;
-      size_kb: number;
       file_size_bytes: number;
-    }> = framesResult.frames;
+    }> = [];
 
-    console.log(`[STREAM] Extracted ${frames.length} frames (saved to disk)`);
-    frames.forEach((f, i) => {
-      console.log(`[STREAM] Frame ${i}: path=${f.frame_path} file_size=${f.file_size_bytes}B`);
-    });
+    let markerExists = false;
+    try {
+      await stat(framesExtractedMarker);
+      markerExists = true;
+    } catch {
+      // Marker doesn't exist — use Python extraction
+    }
+
+    if (markerExists) {
+      // ──────────────────────────────────────────────────
+      // PATH A: Frames pre-extracted by client — skip Python
+      // ──────────────────────────────────────────────────
+      console.log(`[STREAM] Pre-extracted frames found — skipping Python extraction`);
+      await saveProgress(sessionId, { message: "Frames loaded. Starting AI analysis..." });
+
+      const markerContent = await readFile(framesExtractedMarker, "utf-8");
+      const markerData = JSON.parse(markerContent);
+      
+      frames = markerData.frames.map((f: Record<string, unknown>) => ({
+        timestamp: (f.timestamp as number) || 0,
+        frame_idx: (f.frame_idx as number) || 0,
+        frame_path: (f.frame_path as string) || "",
+        thumb_b64: "", // Thumbnails are the frames themselves at 224x224
+        file_size_bytes: (f.file_size_bytes as number) || 0,
+      }));
+
+      console.log(`[STREAM] Loaded ${frames.length} pre-extracted frames from marker`);
+    } else {
+      // ──────────────────────────────────────────────────
+      // PATH B: No pre-extracted frames — use Python (legacy)
+      // ──────────────────────────────────────────────────
+      await saveProgress(sessionId, { message: "Extracting frames from video..." });
+
+      const fps = parseInt(process.env.FRAME_EXTRACTION_FPS || "1");
+      const maxFrames = Math.min(parseInt(process.env.MAX_FRAMES_PER_SESSION || "6"), 6);
+      const pythonBin = process.env.PYTHON_BIN || path.join(process.cwd(), "scripts/run_python.sh");
+      const scriptPath = path.join(process.cwd(), "scripts/video_processor.py");
+
+      console.log(`[STREAM] Running: ${pythonBin} ${scriptPath} extract_frames ${videoPath} ${sessionDir} ${fps} ${maxFrames}`);
+
+      const { stdout, stderr } = await execFileAsync(pythonBin, [
+        scriptPath,
+        "extract_frames",
+        videoPath,
+        sessionDir,
+        String(fps),
+        String(maxFrames),
+      ], { timeout: 180000, maxBuffer: 10 * 1024 * 1024 });
+
+      if (stderr) {
+        console.log(`[STREAM] Python stderr: ${stderr.slice(0, 500)}`);
+      }
+
+      let framesResult: Record<string, unknown>;
+      try {
+        framesResult = JSON.parse(stdout);
+      } catch (parseErr) {
+        console.error(`[STREAM] Failed to parse Python output: ${stdout.slice(0, 500)}`);
+        throw new Error(`Frame extraction failed: could not parse output`);
+      }
+
+      if (framesResult.error) {
+        throw new Error(String(framesResult.error));
+      }
+
+      frames = (framesResult.frames as Array<Record<string, unknown>>).map((f) => ({
+        timestamp: (f.timestamp as number) || 0,
+        frame_idx: (f.frame_idx as number) || 0,
+        frame_path: (f.frame_path as string) || "",
+        thumb_b64: (f.thumb_b64 as string) || "",
+        file_size_bytes: (f.file_size_bytes as number) || 0,
+      }));
+
+      console.log(`[STREAM] Extracted ${frames.length} frames via Python`);
+    }
 
     const totalFrames = frames.length;
 
@@ -180,10 +219,10 @@ async function processSession(sessionId: string, videoPath: string) {
     });
 
     await saveProgress(sessionId, {
-      message: `Extracted ${totalFrames} frames. Starting AI analysis...`,
+      message: `Loaded ${totalFrames} frames. Starting AI analysis...`,
     });
 
-    // Process each frame — read from disk, not from memory
+    // Process each frame — read from disk
     let allDetections: Array<Record<string, unknown>> = [];
     let criticalCount = 0;
 
@@ -228,6 +267,9 @@ async function processSession(sessionId: string, videoPath: string) {
           return normalizeDetection(obj);
         });
 
+        // For pre-extracted frames, use the frame itself as thumbnail (224×224 is already tiny)
+        const thumbB64 = frame.thumb_b64 || frameB64;
+
         // Save to DB
         await db.frameDetection.create({
           data: {
@@ -240,7 +282,7 @@ async function processSession(sessionId: string, videoPath: string) {
             nimModelUsed: result.nim_model_used,
             processingTimeMs: result.processing_time_ms,
             error: result.error,
-            frameThumbnailB64: frame.thumb_b64,
+            frameThumbnailB64: thumbB64,
           },
         });
 

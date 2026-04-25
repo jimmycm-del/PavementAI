@@ -97,6 +97,98 @@ export interface SessionsListResponse {
 
 // All API calls use relative paths to Next.js API routes
 
+/**
+ * Upload pre-extracted frames (client-side extraction).
+ * This avoids uploading the full video file — only tiny JPEG frames are sent.
+ * Total payload is typically ~6-12KB instead of hundreds of MB.
+ */
+export async function uploadFrames(
+  frames: Array<{
+    blob: Blob;
+    base64: string;
+    frameIdx: number;
+    timestampSec: number;
+    sizeBytes: number;
+  }>,
+  metadata: {
+    durationSec: number;
+    width: number;
+    height: number;
+    resolution: string;
+  },
+  videoFilename: string,
+  fileSizeMb: number
+): Promise<SessionCreateResponse> {
+  const formData = new FormData();
+
+  // Add metadata as JSON
+  formData.append(
+    "metadata",
+    JSON.stringify({
+      video_filename: videoFilename,
+      file_size_mb: fileSizeMb,
+      duration_sec: metadata.durationSec,
+      fps: 1, // Since we're extracting at 1fps equivalent
+      resolution: metadata.resolution,
+      frame_count: frames.length,
+    })
+  );
+
+  // Add each frame as a separate file + its metadata
+  frames.forEach((frame, i) => {
+    formData.append(`frame_${i}`, frame.blob, `frame_${i}.jpg`);
+    formData.append(
+      `frame_meta_${i}`,
+      JSON.stringify({
+        frame_idx: frame.frameIdx,
+        timestamp_sec: frame.timestampSec,
+        size_bytes: frame.sizeBytes,
+      })
+    );
+  });
+
+  console.log(
+    `[UPLOAD] Uploading ${frames.length} frames (total ~${frames.reduce((a, f) => a + f.sizeBytes, 0)} bytes) instead of ${fileSizeMb.toFixed(1)}MB video`
+  );
+
+  try {
+    const res = await fetch("/api/sessions", {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!res.ok) {
+      let errText: string;
+      try {
+        errText = await res.text();
+      } catch {
+        errText = `Server returned status ${res.status}`;
+      }
+
+      try {
+        const errJson = JSON.parse(errText);
+        throw new Error(errJson.error || errText);
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message !== errText) throw parseErr;
+        throw new Error(errText.slice(0, 500));
+      }
+    }
+
+    const result = await res.json();
+    console.log(`[UPLOAD] Frames upload complete, session: ${result.session_id}`);
+    return result;
+  } catch (err) {
+    if (err instanceof TypeError && err.message.includes("fetch")) {
+      throw new Error("Network error during upload. Please try again.");
+    }
+    throw err;
+  }
+}
+
+/**
+ * Legacy upload — sends full video file.
+ * Only used as fallback if client-side extraction fails.
+ */
 export async function uploadVideo(file: File): Promise<SessionCreateResponse> {
   const formData = new FormData();
   formData.append("video", file);
