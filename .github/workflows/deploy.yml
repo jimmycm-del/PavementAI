@@ -1,0 +1,49 @@
+name: 🚀 Deploy to Oracle Cloud VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # Permite deploy manual desde GitHub UI
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🚀 Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            echo "📦 Deploying Pavement Inspection App..."
+            cd /home/pavement/app
+
+            # 📥 Pull latest code
+            echo "📥 Pulling latest code from main..."
+            git pull origin main
+
+            # 📦 Install dependencies (only if package.json changed)
+            echo "📦 Installing dependencies..."
+            npm install
+
+            # 🔨 Build the app
+            echo "🔨 Building the app..."
+            npm run build
+
+            # 🗄️ Run database migrations (if schema changed)
+            echo "🗄️ Pushing database schema..."
+            npx prisma db push
+
+            # 🔄 Restart the app
+            echo "🔄 Restarting app..."
+            pm2 restart pavement-inspection
+
+            # ✅ Done!
+            echo "✅ Deployed successfully at $(date)"
