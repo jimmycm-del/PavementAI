@@ -5,6 +5,7 @@ import { Dashboard } from "@/components/pavement/dashboard";
 import { Inspector } from "@/components/pavement/inspector";
 import { ReportsList } from "@/components/pavement/reports-list";
 import { ReportDetail } from "@/components/pavement/report-detail";
+import { VisionChat } from "@/components/pavement-chat/vision-chat";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -12,14 +13,15 @@ import {
   Search,
   FileText,
   Camera,
+  MessageSquare,
 } from "lucide-react";
 
-type Tab = "dashboard" | "inspect" | "reports";
+type Tab = "dashboard" | "inspect" | "reports" | "chat";
 
 export default function PavementInspectorPage() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const [reportSessionId, setReportSessionId] = useState<string | null>(null);
-
+  
   const handleViewReport = (sessionId: string) => {
     setReportSessionId(sessionId);
     // Don't change tab - show report inline
@@ -85,6 +87,15 @@ export default function PavementInspectorPage() {
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
                 Reports
               </Button>
+              <Button
+                variant={activeTab === "chat" ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => handleNavigate("chat")}
+                className="text-xs"
+              >
+                <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+                Vision Chat
+              </Button>
             </nav>
           </div>
         </div>
@@ -102,9 +113,11 @@ export default function PavementInspectorPage() {
             <Dashboard onNavigate={handleNavigate} />
           ) : activeTab === "inspect" ? (
             <Inspector onViewReport={handleViewReport} />
-          ) : (
+          ) : activeTab === "reports" ? (
             <ReportsList onViewReport={handleViewReport} />
-          )}
+          ) : activeTab === "chat" ? (
+            <VisionChat />
+          ) : null}
         </div>
       </main>
 
@@ -116,7 +129,7 @@ export default function PavementInspectorPage() {
               PavementAI — AI-Powered Pavement Inspection System
             </p>
             <p>
-              Powered by NVIDIA NIM · Llama-3.2-11b-Vision (VLM) · Llama-3.3-70b (LLM)
+              Powered by NVIDIA NIM · Llama-3.2-11b-Vision (VLM) · Llama-3.3-70b (LLM) · Vision Chat
             </p>
           </div>
         </div>
